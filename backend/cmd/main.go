@@ -20,6 +20,7 @@ import (
 	"citramascoweb-backend/internal/modules/rooms"
 	"citramascoweb-backend/internal/modules/rooms/category"
 	"citramascoweb-backend/internal/modules/rooms/floor"
+	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/reservation"
 	"citramascoweb-backend/internal/modules/rooms/types"
 	"citramascoweb-backend/internal/modules/rooms/unit"
@@ -51,6 +52,7 @@ func main() {
 		&types.Types{}, &types.BedType{},
 		&facility.Facility{}, &facility.RoomTypeFacility{}, &facility.RoomTypeImage{},
 		&floor.Floor{},
+		&rate.RoomRate{},
 		&rooms.Room{},
 		&unit.RoomStatus{}, &unit.RoomUnit{},
 		&guest.IdentityType{}, &guest.Guest{},
@@ -95,6 +97,7 @@ func main() {
 	typeModule := types.InitModule(db)
 	floorModule := floor.InitModule(db)
 	unitModule := unit.InitModule(db)
+	rateModule := rate.InitModule(db)
 	roomModule := rooms.InitModule(db)
 	reservationModule := reservation.InitModule(db)
 	offerModule := offer.InitModule(db)
@@ -122,6 +125,7 @@ func main() {
 	typeModule.TypeRoutes(api)
 	floorModule.FloorRoutes(api)
 	unitModule.RoomUnitRoutes(api)
+	rateModule.RoomRateRoutes(api)
 	roomModule.RoomRoutes(api)
 	reservationModule.ReservationRoutes(api)
 	offerModule.OfferRoutes(api)
