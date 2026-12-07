@@ -1,6 +1,9 @@
 package unit
 
 import (
+	"strings"
+	"time"
+
 	"gorm.io/gorm"
 )
 
@@ -10,6 +13,7 @@ type RoomUnitRepositoryInterface interface {
 	GetByRoomNumber(roomNumber string) (*RoomUnit, error)
 	GetByRoomId(roomId string) ([]RoomUnit, error)
 	GetByFloorId(floorId string) ([]RoomUnit, error)
+	GetByFilterWithDates(roomId, floorId string, checkInDate, checkOutDate *time.Time) ([]RoomUnit, error)
 	GetNextAvailableUnit(roomId string) (*RoomUnit, error)
 	Create(unit *RoomUnit) error
 	Update(unit *RoomUnit, id string) error
@@ -76,6 +80,89 @@ func (r *roomUnitRepository) GetByFloorId(floorId string) ([]RoomUnit, error) {
 	if err != nil {
 		return nil, err
 	}
+	return units, nil
+}
+
+func (r *roomUnitRepository) GetByFilterWithDates(roomId, floorId string, checkInDate, checkOutDate *time.Time) ([]RoomUnit, error) {
+	var units []RoomUnit
+	q := r.db.Preload("Room").Preload("Floor").Preload("RoomStatus")
+	if roomId != "" {
+		q = q.Where("room_id = ?", roomId)
+	}
+	if floorId != "" {
+		q = q.Where("floor_id = ?", floorId)
+	}
+	if err := q.Order("room_number asc").Find(&units).Error; err != nil {
+		return nil, err
+	}
+
+	bookedStatusMap := make(map[string]string)
+	if checkInDate != nil && checkOutDate != nil {
+		activeStatuses := []string{"pending", "confirmed", "approved", "checked-in"}
+		type bookedRow struct {
+			RoomUnitId string
+			Status     string
+		}
+		var legacyRows []bookedRow
+		r.db.Table("reservations").
+			Select("room_unit_id, status").
+			Where("deleted_at IS NULL AND room_unit_id IS NOT NULL AND room_unit_id != ''").
+			Where("checkin_date < ? AND checkout_date > ? AND status IN ?", *checkOutDate, *checkInDate, activeStatuses).
+			Scan(&legacyRows)
+		for _, row := range legacyRows {
+			bookedStatusMap[row.RoomUnitId] = row.Status
+		}
+
+		var rrRows []bookedRow
+		r.db.Table("reservation_rooms").
+			Select("reservation_rooms.room_unit_id, reservations.status").
+			Joins("JOIN reservations ON reservations.id = reservation_rooms.reservation_id").
+			Where("reservations.deleted_at IS NULL AND reservation_rooms.room_unit_id IS NOT NULL AND reservation_rooms.room_unit_id != ''").
+			Where("reservations.checkin_date < ? AND reservations.checkout_date > ? AND reservations.status IN ?", *checkOutDate, *checkInDate, activeStatuses).
+			Scan(&rrRows)
+		for _, row := range rrRows {
+			bookedStatusMap[row.RoomUnitId] = row.Status
+		}
+	}
+
+	for i := range units {
+		stLower := strings.ToLower(strings.TrimSpace(units[i].Status))
+		opStatus := "Ready"
+		if units[i].RoomStatus != nil && units[i].RoomStatus.Name != "" {
+			opStatus = units[i].RoomStatus.Name
+		} else if stLower == "dirty" || stLower == "vd" || stLower == "od" {
+			opStatus = "Dirty"
+		} else if stLower == "maintenance" || stLower == "ooo" || stLower == "oos" {
+			opStatus = "Maintenance"
+		}
+		units[i].OperationalStatus = opStatus
+
+		if stLower == "maintenance" || stLower == "ooo" || stLower == "oos" || !units[i].IsActive {
+			units[i].IsAvailable = false
+			units[i].AvailabilityStatus = "maintenance"
+			continue
+		}
+
+		if resStatus, booked := bookedStatusMap[units[i].Id]; booked {
+			units[i].IsAvailable = false
+			if strings.EqualFold(resStatus, "checked-in") {
+				units[i].AvailabilityStatus = "occupied"
+			} else {
+				units[i].AvailabilityStatus = "reserved"
+			}
+			continue
+		}
+
+		if checkInDate == nil && (stLower == "occupied" || stLower == "reserved" || stLower == "oc" || stLower == "od") {
+			units[i].IsAvailable = false
+			units[i].AvailabilityStatus = stLower
+			continue
+		}
+
+		units[i].IsAvailable = true
+		units[i].AvailabilityStatus = "available"
+	}
+
 	return units, nil
 }
 

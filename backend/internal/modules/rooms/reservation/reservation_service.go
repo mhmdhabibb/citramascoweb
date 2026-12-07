@@ -468,9 +468,19 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 	if req.PrimaryContact != nil {
 		pc = *req.PrimaryContact
 	}
+	title := strings.TrimSpace(req.Title)
 	firstName := firstNonEmpty(req.FirstName, pc.FirstName)
 	lastName := firstNonEmpty(req.LastName, pc.LastName)
 	fullName := strings.TrimSpace(req.FullName)
+	nationality := strings.TrimSpace(req.Nationality)
+	var dateOfBirth *dto.CustomDate
+	if strings.TrimSpace(req.DateOfBirth) != "" {
+		parsedDob, err := dto.ParseCustomDate(strings.TrimSpace(req.DateOfBirth))
+		if err != nil {
+			return nil, errors.New("invalid date_of_birth format")
+		}
+		dateOfBirth = parsedDob
+	}
 	emailAddr := firstNonEmpty(req.Email, pc.Email)
 	phone := firstNonEmpty(req.Phone, req.PhoneNumber, pc.Phone, pc.PhoneNumber)
 	address := firstNonEmpty(req.Address, req.StreetAddress, pc.Address, pc.StreetAddress)
@@ -482,7 +492,10 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 	if identityTypeId == nil {
 		identityTypeId = pc.IdentityTypeId
 	}
+	identityTypeOther := strings.TrimSpace(req.IdentityTypeOther)
 	identityNumber := firstNonEmpty(req.IdentityNumber, pc.IdentityNumber)
+	purposeOfStay := strings.TrimSpace(req.PurposeOfStay)
+	bookedBy := strings.TrimSpace(req.BookedBy)
 	guestId := req.GuestId
 
 	var existingGuest *guest.Guest
@@ -492,11 +505,20 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 			return nil, fmt.Errorf("guest profile not found: %v", err)
 		}
 		existingGuest = g
+		if title == "" {
+			title = existingGuest.Title
+		}
 		if firstName == "" {
 			firstName = existingGuest.FirstName
 		}
 		if lastName == "" {
 			lastName = existingGuest.LastName
+		}
+		if dateOfBirth == nil && existingGuest.DateOfBirth != nil {
+			dateOfBirth = existingGuest.DateOfBirth
+		}
+		if nationality == "" {
+			nationality = existingGuest.Nationality
 		}
 		if emailAddr == "" {
 			emailAddr = existingGuest.Email
@@ -525,6 +547,9 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 		if identityTypeId == nil {
 			identityTypeId = existingGuest.IdentityTypeId
 		}
+		if identityTypeOther == "" {
+			identityTypeOther = existingGuest.IdentityTypeOther
+		}
 		if identityNumber == "" {
 			identityNumber = existingGuest.IdentityNumber
 		}
@@ -550,6 +575,9 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 	}
 	if country == "" {
 		country = "Indonesia"
+	}
+	if nationality == "" {
+		nationality = country
 	}
 
 	// Sync newly entered contact/address fields back to existing Guest profile, or auto-create/link
@@ -663,11 +691,15 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 		if req.NumberOfInfant != nil {
 			infants = *req.NumberOfInfant
 		}
+		unitPtr := req.RoomUnitId
+		if unitPtr == nil {
+			unitPtr = req.UnitId
+		}
 		roomInputs = []dto.ReservationRoomInput{
 			{
 				RoomId:          req.RoomId,
 				RoomRateId:      req.RoomRateId,
-				RoomUnitId:      req.RoomUnitId,
+				RoomUnitId:      unitPtr,
 				RatePlan:        req.RatePlan,
 				Adults:          adults,
 				Children:        children,
@@ -715,6 +747,9 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 			return nil, fmt.Errorf("room '%s' is not available for the selected dates", roomData.Name)
 		}
 
+		if rmIn.RoomUnitId == nil && rmIn.UnitId != nil {
+			rmIn.RoomUnitId = rmIn.UnitId
+		}
 		if rmIn.RoomUnitId != nil && *rmIn.RoomUnitId != "" {
 			if usedUnitIds[*rmIn.RoomUnitId] {
 				return nil, errors.New("cannot assign the same physical room unit twice in one reservation")
@@ -1027,69 +1062,84 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 		})
 	}
 
+	specialRequests := strings.TrimSpace(req.SpecialRequests)
+	if specialRequests == "" {
+		specialRequests = strings.TrimSpace(req.Notes)
+	}
+	roomPreferences := strings.Join(req.RoomPreferences, ", ")
+
 	primaryRoom := reservationRooms[0]
 	newReservation := &Reservation{
-		Id:                   reservationId,
-		Code:                 code,
-		BookingCode:          code,
-		GuestId:              guestId,
-		CreatedByUserId:      createdBy,
-		FirstName:            firstName,
-		LastName:             lastName,
-		FullName:             fullName,
-		Email:                emailAddr,
-		Phone:                phone,
-		Organization:         organization,
-		City:                 city,
-		Address:              address,
-		Country:              country,
-		PostalCode:           postalCode,
-		IdentityTypeId:       identityTypeId,
-		IdentityNumber:       identityNumber,
-		RoomId:               primaryRoom.RoomId,
-		RoomUnitId:           primaryRoom.RoomUnitId,
-		RoomRateId:           primaryRoom.RoomRateId,
-		RatePlan:             primaryRoom.RatePlan,
-		ChannelId:            req.ChannelId,
-		BookingSource:        bookingSource,
-		Status:               resStatus,
-		TransactionStatus:    txStatus,
-		PaymentMethod:        payMethod,
-		CardType:             cardType,
-		CardNumberMasked:     maskedCard,
-		NumberOfAdult:        totalAdults,
-		NumberOfChildren:     &totalChildren,
-		NumberOfInfant:       totalInfants,
-		CheckinDate:          checkinCustom,
-		CheckoutDate:         checkoutCustom,
-		KeepCurrentRates:     keepRates,
-		WeekendRateActive:    anyWeekendActive,
-		Price:                int(math.Round(primaryRoom.NightlyRate)),
-		TotalNight:           totalNight,
-		TotalPrice:           totalPriceInt,
-		RoomTotal:            roomTotal,
-		ExtraPersonTotal:     extraPersonTotal,
-		ExtrasTotal:          extrasTotal,
-		TotalAmount:          grandTotal,
-		DiscountAmount:       discountTotal,
-		CreditCardSurcharge:  surcharge,
-		IncludeTax:           includeTax,
-		TaxRate:              taxRate,
-		TaxAmount:            taxAmount,
-		NetAmount:            grandTotal,
-		TotalReceived:        totalReceived,
-		BalanceDue:           balanceDue,
-		LeadTimeDays:         leadTimeDays,
-		Deposit:              depositInt,
-		IsOffer:              &isOfferVal,
-		OfferCode:            offerApplied,
-		Notes:                req.Notes,
-		IsEarlyCheckin:       req.IsEarlyCheckin,
-		EstimatedArrivalTime: req.EstimatedArrivalTime,
-		Rooms:                reservationRooms,
-		Guests:               reservationGuests,
-		Extras:               reservationExtras,
-		Payments:             payments,
+		Id:                    reservationId,
+		Code:                  code,
+		BookingCode:           code,
+		GuestId:               guestId,
+		CreatedByUserId:       createdBy,
+		Title:                 title,
+		FirstName:             firstName,
+		LastName:              lastName,
+		FullName:              fullName,
+		Email:                 emailAddr,
+		Phone:                 phone,
+		DateOfBirth:           dateOfBirth,
+		Nationality:           nationality,
+		Organization:          organization,
+		City:                  city,
+		Address:               address,
+		Country:               country,
+		PostalCode:            postalCode,
+		IdentityTypeId:        identityTypeId,
+		IdentityTypeOther:     identityTypeOther,
+		IdentityNumber:        identityNumber,
+		PurposeOfStay:         purposeOfStay,
+		BookedBy:              bookedBy,
+		RoomId:                primaryRoom.RoomId,
+		RoomUnitId:            primaryRoom.RoomUnitId,
+		RoomRateId:            primaryRoom.RoomRateId,
+		RatePlan:              primaryRoom.RatePlan,
+		ChannelId:             req.ChannelId,
+		BookingSource:         bookingSource,
+		Status:                resStatus,
+		TransactionStatus:     txStatus,
+		PaymentMethod:         payMethod,
+		CardType:              cardType,
+		CardNumberMasked:      maskedCard,
+		NumberOfAdult:         totalAdults,
+		NumberOfChildren:      &totalChildren,
+		NumberOfInfant:        totalInfants,
+		CheckinDate:           checkinCustom,
+		CheckoutDate:          checkoutCustom,
+		KeepCurrentRates:      keepRates,
+		WeekendRateActive:     anyWeekendActive,
+		Price:                 int(math.Round(primaryRoom.NightlyRate)),
+		TotalNight:            totalNight,
+		TotalPrice:            totalPriceInt,
+		RoomTotal:             roomTotal,
+		ExtraPersonTotal:      extraPersonTotal,
+		ExtrasTotal:           extrasTotal,
+		TotalAmount:           grandTotal,
+		DiscountAmount:        discountTotal,
+		CreditCardSurcharge:   surcharge,
+		IncludeTax:            includeTax,
+		TaxRate:               taxRate,
+		TaxAmount:             taxAmount,
+		NetAmount:             grandTotal,
+		TotalReceived:         totalReceived,
+		BalanceDue:            balanceDue,
+		LeadTimeDays:          leadTimeDays,
+		Deposit:               depositInt,
+		IsOffer:               &isOfferVal,
+		OfferCode:             offerApplied,
+		Notes:                 req.Notes,
+		IsEarlyCheckin:        req.IsEarlyCheckin,
+		EstimatedArrivalTime:  req.EstimatedArrivalTime,
+		EstimatedCheckoutTime: req.EstimatedCheckoutTime,
+		RoomPreferences:       roomPreferences,
+		SpecialRequests:       specialRequests,
+		Rooms:                 reservationRooms,
+		Guests:                reservationGuests,
+		Extras:                reservationExtras,
+		Payments:              payments,
 	}
 
 	if err := s.reservationRepo.Create(newReservation); err != nil {
@@ -1156,6 +1206,9 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 	if req.GuestId != nil {
 		reservation.GuestId = req.GuestId
 	}
+	if strings.TrimSpace(req.Title) != "" {
+		reservation.Title = strings.TrimSpace(req.Title)
+	}
 	if v := firstNonEmpty(req.FirstName, pc.FirstName); v != "" {
 		reservation.FirstName = v
 	}
@@ -1166,6 +1219,16 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 		reservation.FullName = req.FullName
 	} else if req.FirstName != "" || req.LastName != "" || pc.FirstName != "" || pc.LastName != "" {
 		reservation.FullName = strings.TrimSpace(reservation.FirstName + " " + reservation.LastName)
+	}
+	if strings.TrimSpace(req.DateOfBirth) != "" {
+		dob, err := dto.ParseCustomDate(strings.TrimSpace(req.DateOfBirth))
+		if err != nil {
+			return nil, errors.New("invalid date_of_birth format")
+		}
+		reservation.DateOfBirth = dob
+	}
+	if strings.TrimSpace(req.Nationality) != "" {
+		reservation.Nationality = strings.TrimSpace(req.Nationality)
 	}
 	if v := firstNonEmpty(req.Email, pc.Email); v != "" {
 		reservation.Email = v
@@ -1193,8 +1256,17 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 	} else if pc.IdentityTypeId != nil {
 		reservation.IdentityTypeId = pc.IdentityTypeId
 	}
+	if strings.TrimSpace(req.IdentityTypeOther) != "" {
+		reservation.IdentityTypeOther = strings.TrimSpace(req.IdentityTypeOther)
+	}
 	if v := firstNonEmpty(req.IdentityNumber, pc.IdentityNumber); v != "" {
 		reservation.IdentityNumber = v
+	}
+	if strings.TrimSpace(req.PurposeOfStay) != "" {
+		reservation.PurposeOfStay = strings.TrimSpace(req.PurposeOfStay)
+	}
+	if strings.TrimSpace(req.BookedBy) != "" {
+		reservation.BookedBy = strings.TrimSpace(req.BookedBy)
 	}
 
 	// Dates
@@ -1245,7 +1317,10 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 			if err != nil {
 				return nil, fmt.Errorf("room not found: %v", err)
 			}
-			if rmIn.RoomUnitId != nil && *rmIn.RoomUnitId != "" {
+			if rmIn.RoomUnitId == nil && rmIn.UnitId != nil {
+			rmIn.RoomUnitId = rmIn.UnitId
+		}
+		if rmIn.RoomUnitId != nil && *rmIn.RoomUnitId != "" {
 				if usedUnits[*rmIn.RoomUnitId] {
 					return nil, errors.New("cannot assign the same physical room unit twice")
 				}
@@ -1632,6 +1707,15 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 	if req.EstimatedArrivalTime != nil {
 		reservation.EstimatedArrivalTime = req.EstimatedArrivalTime
 	}
+	if req.EstimatedCheckoutTime != nil {
+		reservation.EstimatedCheckoutTime = req.EstimatedCheckoutTime
+	}
+	if len(req.RoomPreferences) > 0 {
+		reservation.RoomPreferences = strings.Join(req.RoomPreferences, ", ")
+	}
+	if req.SpecialRequests != "" {
+		reservation.SpecialRequests = req.SpecialRequests
+	}
 	if req.Notes != "" {
 		reservation.Notes = req.Notes
 	}
@@ -1888,6 +1972,33 @@ func (s *reservationService) GetAvailableUnits(req *dto.CheckAvailabilityRequest
 	return s.reservationRepo.GetAvailableRoomUnits(req.RoomId, checkinDate, checkoutDate, excludeReservationId)
 }
 
+func (s *reservationService) GetUnitsWithStatus(req *dto.CheckAvailabilityRequest, excludeReservationId string) ([]unit.RoomUnit, []unit.RoomUnit, error) {
+	checkinCustom, err := dto.ParseCustomDate(req.CheckInDate)
+	if err != nil || checkinCustom == nil {
+		return nil, nil, errors.New("invalid check-in date format")
+	}
+	checkoutCustom, err := dto.ParseCustomDate(req.CheckOutDate)
+	if err != nil || checkoutCustom == nil {
+		return nil, nil, errors.New("invalid check-out date format")
+	}
+	checkinDate := time.Time(*checkinCustom)
+	checkoutDate := time.Time(*checkoutCustom)
+	if !checkoutDate.After(checkinDate) {
+		return nil, nil, errors.New("check-out date must be after check-in date")
+	}
+	allUnits, err := s.reservationRepo.GetAllRoomUnitsWithStatus(req.RoomId, checkinDate, checkoutDate, excludeReservationId)
+	if err != nil {
+		return nil, nil, err
+	}
+	availUnits := make([]unit.RoomUnit, 0, len(allUnits))
+	for _, u := range allUnits {
+		if u.IsAvailable {
+			availUnits = append(availUnits, u)
+		}
+	}
+	return availUnits, allUnits, nil
+}
+
 func (s *reservationService) CheckIn(id string, userId string) error {
 	_, err := s.CheckInWithForm(id, userId, nil)
 	return err
@@ -2139,9 +2250,30 @@ func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 	if title == "" && res.Guest != nil {
 		title = res.Guest.Title
 	}
+	fullName := strings.TrimSpace(res.FullName)
+	if fullName == "" {
+		fullName = strings.TrimSpace(res.FirstName + " " + res.LastName)
+	}
+	if fullName == "" && res.Guest != nil {
+		fullName = strings.TrimSpace(res.Guest.FirstName + " " + res.Guest.LastName)
+	}
+	email := strings.TrimSpace(res.Email)
+	if email == "" && res.Guest != nil {
+		email = strings.TrimSpace(res.Guest.Email)
+	}
+	country := res.Country
+	if country == "" && res.Guest != nil {
+		country = res.Guest.Country
+	}
+	if country == "" {
+		country = "Indonesia"
+	}
 	nationality := res.Nationality
 	if nationality == "" && res.Guest != nil {
 		nationality = res.Guest.Nationality
+	}
+	if nationality == "" {
+		nationality = country
 	}
 	idTypeName := ""
 	if res.IdentityType != nil {
@@ -2171,10 +2303,6 @@ func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 	if city == "" && res.Guest != nil {
 		city = res.Guest.City
 	}
-	country := res.Country
-	if country == "" && res.Guest != nil {
-		country = res.Guest.Country
-	}
 	phone := res.Phone
 	if phone == "" && res.Guest != nil {
 		phone = res.Guest.Phone
@@ -2189,8 +2317,10 @@ func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 		checkinStr = res.ActualCheckinAt.Format("02-01-2006 15:04")
 	} else if res.CheckinDate != nil {
 		checkinStr = time.Time(*res.CheckinDate).Format("02-01-2006")
-		if res.EstimatedArrivalTime != nil && *res.EstimatedArrivalTime != "" {
-			checkinStr += " " + *res.EstimatedArrivalTime
+		if res.EstimatedArrivalTime != nil && strings.TrimSpace(*res.EstimatedArrivalTime) != "" {
+			checkinStr += " " + strings.TrimSpace(*res.EstimatedArrivalTime)
+		} else {
+			checkinStr += " 14:00"
 		}
 	}
 
@@ -2198,20 +2328,43 @@ func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 	if res.CheckoutDate != nil {
 		checkoutStr = time.Time(*res.CheckoutDate).Format("02-01-2006")
 	}
-	estCheckout := ""
-	if res.EstimatedCheckoutTime != nil {
-		estCheckout = *res.EstimatedCheckoutTime
+	estCheckout := "12:00"
+	if res.EstimatedCheckoutTime != nil && strings.TrimSpace(*res.EstimatedCheckoutTime) != "" {
+		estCheckout = strings.TrimSpace(*res.EstimatedCheckoutTime)
 	}
 
-	roomType := res.Room.Name
-	roomNumber := ""
-	if res.RoomUnit != nil {
-		roomNumber = res.RoomUnit.RoomNumber
+	// Collect deduplicated room types and unit numbers across Rooms[] with fallback to Room/RoomUnit
+	var roomTypes []string
+	seenTypes := make(map[string]bool)
+	var roomNumbers []string
+	seenNums := make(map[string]bool)
+	for _, rm := range res.Rooms {
+		if rm.Room != nil && rm.Room.Name != "" && !seenTypes[rm.Room.Name] {
+			seenTypes[rm.Room.Name] = true
+			roomTypes = append(roomTypes, rm.Room.Name)
+		}
+		if rm.RoomUnit != nil && rm.RoomUnit.RoomNumber != "" && !seenNums[rm.RoomUnit.RoomNumber] {
+			seenNums[rm.RoomUnit.RoomNumber] = true
+			roomNumbers = append(roomNumbers, rm.RoomUnit.RoomNumber)
+		}
 	}
+	if len(roomTypes) == 0 && res.Room.Name != "" {
+		roomTypes = append(roomTypes, res.Room.Name)
+	}
+	if len(roomNumbers) == 0 && res.RoomUnit != nil && res.RoomUnit.RoomNumber != "" {
+		roomNumbers = append(roomNumbers, res.RoomUnit.RoomNumber)
+	}
+	roomType := strings.Join(roomTypes, ", ")
+	roomNumber := strings.Join(roomNumbers, ", ")
 
 	children := 0
 	if res.NumberOfChildren != nil {
 		children = *res.NumberOfChildren
+	}
+
+	bookedBy := strings.TrimSpace(res.BookedBy)
+	if bookedBy == "" {
+		bookedBy = fullName
 	}
 
 	bookingSource := res.BookingSource
@@ -2223,15 +2376,46 @@ func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 	if totalAmt <= 0 {
 		totalAmt = float64(res.TotalPrice)
 	}
-	balanceDue := res.BalanceDue
-	if balanceDue == 0 && totalAmt > res.TotalReceived {
-		balanceDue = math.Max(0, totalAmt-res.TotalReceived)
+	totalReceived := res.TotalReceived
+	deposit := res.Deposit
+	if deposit == 0 && totalReceived > 0 {
+		deposit = int(math.Round(totalReceived))
+	} else if totalReceived == 0 && deposit > 0 {
+		totalReceived = float64(deposit)
 	}
+	balanceDue := math.Max(0, totalAmt-totalReceived)
 
+	paymentMethod := strings.TrimSpace(res.PaymentMethod)
+	if paymentMethod == "" && res.CardType != "" {
+		paymentMethod = res.CardType
+	}
 	cardLast4 := ""
 	if res.CardNumberMasked != "" {
 		parts := strings.Split(res.CardNumberMasked, "-")
 		cardLast4 = parts[len(parts)-1]
+	}
+	if len(res.PaymentTransactions) > 0 {
+		latest := res.PaymentTransactions[0]
+		if paymentMethod == "" {
+			paymentMethod = latest.PaymentMethod
+		}
+		if cardLast4 == "" && latest.CardNumberMasked != "" {
+			parts := strings.Split(latest.CardNumberMasked, "-")
+			cardLast4 = parts[len(parts)-1]
+		}
+	}
+	if len(res.Payments) > 0 {
+		latest := res.Payments[0]
+		if paymentMethod == "" {
+			paymentMethod = latest.PaymentMethod
+		}
+		if cardLast4 == "" && latest.CardNumberMasked != "" {
+			parts := strings.Split(latest.CardNumberMasked, "-")
+			cardLast4 = parts[len(parts)-1]
+		}
+	}
+	if paymentMethod != "" && res.CardType != "" && !containsFold(paymentMethod, res.CardType) && !containsFold(paymentMethod, "card") && !containsFold(paymentMethod, "kartu") {
+		paymentMethod = paymentMethod + " (" + res.CardType + ")"
 	}
 
 	var prefs []string
@@ -2243,10 +2427,26 @@ func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 			}
 		}
 	}
+	if len(prefs) == 0 && (containsFold(roomType, "Connecting") || containsFold(res.Room.Category.Name, "Connecting")) {
+		prefs = append(prefs, "Connecting room")
+	}
 
+	specialRequests := strings.TrimSpace(res.SpecialRequests)
+	if specialRequests == "" {
+		specialRequests = strings.TrimSpace(res.Notes)
+	}
+
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		loc = time.FixedZone("WIB", 7*3600)
+	}
 	signedAt := ""
 	if res.RegistrationSignedAt != nil {
-		signedAt = res.RegistrationSignedAt.Format("02-01-2006 15:04")
+		signedAt = res.RegistrationSignedAt.In(loc).Format("02-01-2006 15:04")
+	} else if res.ActualCheckinAt != nil {
+		signedAt = res.ActualCheckinAt.In(loc).Format("02-01-2006 15:04")
+	} else {
+		signedAt = time.Now().In(loc).Format("02-01-2006 15:04")
 	}
 
 	return &dto.CheckInRegistrationForm{
@@ -2254,7 +2454,7 @@ func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 		ReservationCode:       res.Code,
 		Status:                string(res.Status),
 		Title:                 title,
-		FullName:              res.FullName,
+		FullName:              fullName,
 		IdentityTypeId:        res.IdentityTypeId,
 		IdentityTypeName:      idTypeName,
 		IdentityTypeOther:     idTypeOther,
@@ -2265,7 +2465,7 @@ func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 		City:                  city,
 		Country:               country,
 		Phone:                 phone,
-		Email:                 res.Email,
+		Email:                 email,
 		Organization:          org,
 		PurposeOfStay:         res.PurposeOfStay,
 		CheckInDateTime:       checkinStr,
@@ -2276,16 +2476,16 @@ func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 		Adults:                res.NumberOfAdult,
 		Children:              children,
 		Nights:                res.TotalNight,
-		BookedBy:              res.BookedBy,
+		BookedBy:              bookedBy,
 		BookingSource:         bookingSource,
-		PaymentMethod:         res.PaymentMethod,
+		PaymentMethod:         paymentMethod,
 		PaymentStatus:         string(res.TransactionStatus),
-		Amount:                res.TotalReceived,
-		Deposit:               res.Deposit,
+		Amount:                totalAmt,
+		Deposit:               deposit,
 		BalanceDue:            balanceDue,
 		CardLast4:             cardLast4,
 		RoomPreferences:       prefs,
-		SpecialRequests:       res.SpecialRequests,
+		SpecialRequests:       specialRequests,
 		TermsAccepted:         res.TermsAccepted,
 		NoSmokingAgreed:       res.NoSmokingAgreed,
 		GuestSignature:        res.GuestSignature,

@@ -3,6 +3,7 @@ package unit
 import (
 	"citramascoweb-backend/internal/dto"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -18,18 +19,22 @@ func NewRoomUnitHandler(service RoomUnitServiceInterface) *roomUnitHandler {
 func (h *roomUnitHandler) GetAll(c *gin.Context) {
 	roomId := c.Query("room_id")
 	floorId := c.Query("floor_id")
+	checkInStr := c.Query("check_in_date")
+	checkOutStr := c.Query("check_out_date")
 
-	var units []RoomUnit
-	var err error
-
-	if roomId != "" {
-		units, err = h.service.GetByRoomId(roomId)
-	} else if floorId != "" {
-		units, err = h.service.GetByFloorId(floorId)
-	} else {
-		units, err = h.service.GetAll()
+	var checkInPtr, checkOutPtr *time.Time
+	if checkInStr != "" && checkOutStr != "" {
+		if ci, err := dto.ParseCustomDate(checkInStr); err == nil && ci != nil {
+			t := time.Time(*ci)
+			checkInPtr = &t
+		}
+		if co, err := dto.ParseCustomDate(checkOutStr); err == nil && co != nil {
+			t := time.Time(*co)
+			checkOutPtr = &t
+		}
 	}
 
+	units, err := h.service.GetByFilterWithDates(roomId, floorId, checkInPtr, checkOutPtr)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return

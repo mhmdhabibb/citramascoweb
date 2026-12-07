@@ -338,7 +338,7 @@ func (h *reservationHandler) GetAvailableUnits(c *gin.Context) {
 	}
 
 	excludeId := c.Query("exclude_reservation_id")
-	units, err := h.reservationService.GetAvailableUnits(&req, excludeId)
+	availUnits, allUnits, err := h.reservationService.GetUnitsWithStatus(&req, excludeId)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
@@ -347,8 +347,10 @@ func (h *reservationHandler) GetAvailableUnits(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"available_count": len(units),
-			"units":           units,
+			"available_count": len(availUnits),
+			"total_count":     len(allUnits),
+			"units":           availUnits,
+			"all_units":       allUnits,
 		},
 	})
 }

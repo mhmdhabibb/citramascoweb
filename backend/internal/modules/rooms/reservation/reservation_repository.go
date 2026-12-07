@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,6 +33,7 @@ type ReservationRepositoryInterface interface {
 	RejectReservation(id string) error
 	CheckAvailability(checkInDate time.Time, checkOutDate time.Time) ([]rooms.Room, error)
 	GetAvailableRoomUnits(roomId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) ([]unit.RoomUnit, error)
+	GetAllRoomUnitsWithStatus(roomId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) ([]unit.RoomUnit, error)
 	IsRoomUnitAvailable(roomUnitId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) (bool, error)
 	CheckIn(id string, roomId string, userId string) error
 	CheckOut(id string, roomId string, userId string) error
@@ -267,8 +269,50 @@ func (r *reservationRepo) Create(reservation *Reservation) error {
 			})
 		}
 
+		// Lock physical room_units when reservation covers today or is checked-in
+		r.lockAssignedUnitsIfActive(tx, reservation)
+
 		return nil
 	})
+}
+
+func (r *reservationRepo) lockAssignedUnitsIfActive(tx *gorm.DB, res *Reservation) {
+	if res == nil || res.CheckinDate == nil || res.CheckoutDate == nil {
+		return
+	}
+	if res.Status == ReservationStatusCancel || res.Status == ReservationStatusRejected || res.Status == ReservationStatusCheckedOut {
+		return
+	}
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		loc = time.FixedZone("WIB", 7*3600)
+	}
+	now := time.Now().In(loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	ci := time.Time(*res.CheckinDate)
+	co := time.Time(*res.CheckoutDate)
+	ciDay := time.Date(ci.Year(), ci.Month(), ci.Day(), 0, 0, 0, 0, loc)
+	coDay := time.Date(co.Year(), co.Month(), co.Day(), 0, 0, 0, 0, loc)
+
+	if res.Status != ReservationStatusCheckedIn && (ciDay.After(today) || !coDay.After(today)) {
+		return
+	}
+
+	targetUnitStatus := "reserved"
+	if res.Status == ReservationStatusCheckedIn {
+		targetUnitStatus = "occupied"
+	}
+
+	seen := make(map[string]bool)
+	for _, rm := range res.Rooms {
+		if rm.RoomUnitId != nil && *rm.RoomUnitId != "" && !seen[*rm.RoomUnitId] {
+			seen[*rm.RoomUnitId] = true
+			tx.Table("room_units").Where("id = ?", *rm.RoomUnitId).Update("status", targetUnitStatus)
+		}
+	}
+	if res.RoomUnitId != nil && *res.RoomUnitId != "" && !seen[*res.RoomUnitId] {
+		tx.Table("room_units").Where("id = ?", *res.RoomUnitId).Update("status", targetUnitStatus)
+	}
 }
 
 func (r *reservationRepo) Update(reservation *Reservation, id string) error {
@@ -590,10 +634,65 @@ func (r *reservationRepo) GetAvailableRoomUnits(roomId string, checkInDate time.
 	available := make([]unit.RoomUnit, 0, len(units))
 	for _, u := range units {
 		if !bookedMap[u.Id] {
+			u.IsAvailable = true
+			u.AvailabilityStatus = "available"
 			available = append(available, u)
 		}
 	}
 	return available, nil
+}
+
+func (r *reservationRepo) GetAllRoomUnitsWithStatus(roomId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) ([]unit.RoomUnit, error) {
+	var units []unit.RoomUnit
+	q := r.db.Model(&unit.RoomUnit{}).
+		Preload("Floor").
+		Preload("RoomStatus").
+		Joins("LEFT JOIN floors ON floors.id = room_units.floor_id").
+		Where("room_units.is_active = ?", true)
+	if roomId != "" {
+		q = q.Where("room_units.room_id = ?", roomId)
+	}
+	if err := q.Order("floors.floor_number ASC, room_units.room_number ASC").Find(&units).Error; err != nil {
+		return nil, err
+	}
+
+	bookedMap, err := r.getBookedUnitIds(checkInDate, checkOutDate, excludeReservationId)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range units {
+		stLower := strings.ToLower(strings.TrimSpace(units[i].Status))
+		opStatus := "Ready"
+		if units[i].RoomStatus != nil && units[i].RoomStatus.Name != "" {
+			opStatus = units[i].RoomStatus.Name
+		} else if stLower == "dirty" || stLower == "vd" || stLower == "od" {
+			opStatus = "Dirty"
+		} else if stLower == "maintenance" || stLower == "ooo" || stLower == "oos" {
+			opStatus = "Maintenance"
+		}
+		units[i].OperationalStatus = opStatus
+
+		if stLower == "maintenance" || stLower == "ooo" || stLower == "oos" {
+			units[i].IsAvailable = false
+			units[i].AvailabilityStatus = "maintenance"
+			continue
+		}
+		if bookedMap[units[i].Id] {
+			units[i].IsAvailable = false
+			units[i].AvailabilityStatus = "reserved"
+			if stLower == "occupied" {
+				units[i].AvailabilityStatus = "occupied"
+			} else {
+				units[i].Status = "reserved"
+			}
+			continue
+		}
+		units[i].IsAvailable = true
+		units[i].AvailabilityStatus = "available"
+	}
+
+	return units, nil
 }
 
 func (r *reservationRepo) IsRoomUnitAvailable(roomUnitId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) (bool, error) {

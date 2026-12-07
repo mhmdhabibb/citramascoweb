@@ -106,6 +106,9 @@ func (m *mockReservationRepo) CheckAvailability(ci, co time.Time) ([]rooms.Room,
 func (m *mockReservationRepo) GetAvailableRoomUnits(roomId string, ci, co time.Time, excludeId string) ([]unit.RoomUnit, error) {
 	return m.availUnits, nil
 }
+func (m *mockReservationRepo) GetAllRoomUnitsWithStatus(roomId string, ci, co time.Time, excludeId string) ([]unit.RoomUnit, error) {
+	return m.availUnits, nil
+}
 func (m *mockReservationRepo) IsRoomUnitAvailable(unitId string, ci, co time.Time, excludeId string) (bool, error) {
 	return true, nil
 }
@@ -573,8 +576,11 @@ func TestCheckInRegistrationFormAndDocxExport(t *testing.T) {
 	}
 
 	var docXml string
+	hasLogo := false
+	hasDocRels := false
 	for _, f := range zr.File {
-		if f.Name == "word/document.xml" {
+		switch f.Name {
+		case "word/document.xml":
 			rc, err := f.Open()
 			if err != nil {
 				t.Fatalf("failed opening word/document.xml: %v", err)
@@ -582,7 +588,14 @@ func TestCheckInRegistrationFormAndDocxExport(t *testing.T) {
 			b, _ := io.ReadAll(rc)
 			_ = rc.Close()
 			docXml = string(b)
+		case "word/media/logo.png":
+			hasLogo = true
+		case "word/_rels/document.xml.rels":
+			hasDocRels = true
 		}
+	}
+	if !hasLogo || !hasDocRels {
+		t.Fatalf("expected embedded CM LIVING logo and document rels in docx (hasLogo=%v, hasDocRels=%v)", hasLogo, hasDocRels)
 	}
 	if docXml == "" {
 		t.Fatalf("word/document.xml not found in docx")
@@ -693,5 +706,104 @@ func TestAutoGenerateKeyAccessOnNewReservation(t *testing.T) {
 	}
 	if created.TransactionSummary == nil || created.TransactionSummary.GrandTotal <= 0 {
 		t.Errorf("expected populated TransactionSummary, got %+v", created.TransactionSummary)
+	}
+}
+
+func TestPrintCheckInDocxRightAfterBookingPopulatesAllFields(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	unit101 := unit.RoomUnit{Id: "unit-101", RoomId: "room-conn", RoomNumber: "101", Status: "available", IsActive: true}
+	resRepo.availUnits = []unit.RoomUnit{unit101}
+
+	roomId := "room-conn"
+	room := &rooms.Room{
+		Id:       roomId,
+		Name:     "Connecting Room",
+		Price:    700000,
+		Capacity: 2,
+		Status:   rooms.RoomStatusActive,
+	}
+	roomRepo := &mockRoomRepo{rooms: map[string]*rooms.Room{roomId: room}}
+	resRepo.availRooms = []rooms.Room{*room}
+
+	svc := NewReservationService(resRepo, roomRepo, nil, nil)
+	arrival := "14:00 - 16:00"
+	created, err := svc.Store(&dto.CreateReservationRequest{
+		CheckInDate:          "2026-12-07",
+		CheckOutDate:         "2026-12-09",
+		Title:                "Mr.",
+		FirstName:            "Hansen",
+		LastName:             "Jonatan",
+		Email:                "hansenjonatann@gmail.com",
+		Phone:                "+6289502630300",
+		Organization:         "PT Citra",
+		City:                 "Batam",
+		Address:              "Nagoya Street",
+		Country:              "Indonesia",
+		IdentityNumber:       "56432156121",
+		Status:               "confirmed",
+		CardType:             "Visa",
+		CardNumber:           "4111222233331111",
+		BookingSource:        "Direct / Walk-in",
+		EstimatedArrivalTime: &arrival,
+		Notes:                "Late check-out if possible",
+		Rooms:                []dto.ReservationRoomInput{{RoomId: roomId, Adults: 2, Children: 0}},
+	}, "staff-1")
+	if err != nil {
+		t.Fatalf("Store failed: %v", err)
+	}
+
+	// Simulate GORM Preload("Room") & Preload("RoomUnit") on GetById
+	resRepo.reservations[created.Id].Room = *room
+	resRepo.reservations[created.Id].RoomUnit = &unit101
+
+	docxBytes, _, err := svc.GenerateCheckInDocx(created.Id)
+	if err != nil {
+		t.Fatalf("GenerateCheckInDocx failed: %v", err)
+	}
+
+	zr, err := zip.NewReader(bytes.NewReader(docxBytes), int64(len(docxBytes)))
+	if err != nil {
+		t.Fatalf("invalid docx zip: %v", err)
+	}
+	var docXml string
+	for _, f := range zr.File {
+		if f.Name == "word/document.xml" {
+			rc, err := f.Open()
+			if err != nil {
+				t.Fatalf("failed opening document.xml: %v", err)
+			}
+			b, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			docXml = string(b)
+		}
+	}
+
+	var v interface{}
+	if err := xml.Unmarshal([]byte(docXml), &v); err != nil {
+		t.Fatalf("word/document.xml invalid XML: %v", err)
+	}
+
+	expectedValues := []string{
+		"Hansen Jonatan",
+		"hansenjonatann@gmail.com",
+		"+6289502630300",
+		"Nagoya Street",
+		"Batam / Indonesia",
+		"56432156121",
+		"PT Citra",
+		created.Code,
+		"07-12-2026 14:00 - 16:00",
+		"09-12-2026",
+		"12:00",
+		"Connecting Room",
+		"101",
+		"1.554.000", // 2 * 700,000 + 11% tax = 1,554,000
+		"1111",
+		"Late check-out if possible",
+	}
+	for _, exp := range expectedValues {
+		if !strings.Contains(docXml, exp) {
+			t.Errorf("expected document.xml to contain %q", exp)
+		}
 	}
 }

@@ -30,9 +30,12 @@ type RoomUnit struct {
 	Room             rooms.Room     `gorm:"foreignKey:RoomId;references:Id" json:"room"`
 	FloorId          string         `gorm:"type:varchar(191);not null" json:"floor_id"`
 	Floor            floor.Floor    `gorm:"foreignKey:FloorId;references:Id" json:"floor"`
-	RoomStatusId     *string        `gorm:"type:varchar(191);index" json:"room_status_id"`
-	RoomStatus       *RoomStatus    `gorm:"foreignKey:RoomStatusId;references:Id" json:"room_status,omitempty"`
-	Status           string         `gorm:"type:varchar(50);default:'available'" json:"status"` // backward compatibility
+	RoomStatusId       *string        `gorm:"type:varchar(191);index" json:"room_status_id"`
+	RoomStatus         *RoomStatus    `gorm:"foreignKey:RoomStatusId;references:Id" json:"room_status,omitempty"`
+	Status             string         `gorm:"type:varchar(50);default:'available'" json:"status"` // backward compatibility
+	IsAvailable        bool           `gorm:"-" json:"is_available"`
+	AvailabilityStatus string         `gorm:"-" json:"availability_status,omitempty"`
+	OperationalStatus  string         `gorm:"-" json:"operational_status,omitempty"`
 	LockProvider     *string        `gorm:"type:varchar(100)" json:"lock_provider"`             // ttlock, tuya, yale
 	LockName         *string        `gorm:"type:varchar(100)" json:"lock_name"`
 	LockMacAddress   *string        `gorm:"type:varchar(100)" json:"lock_mac_address"`

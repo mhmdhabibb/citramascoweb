@@ -15,6 +15,7 @@ type RoomUnitServiceInterface interface {
 	GetById(id string) (*RoomUnit, error)
 	GetByRoomId(roomId string) ([]RoomUnit, error)
 	GetByFloorId(floorId string) ([]RoomUnit, error)
+	GetByFilterWithDates(roomId, floorId string, checkInDate, checkOutDate *time.Time) ([]RoomUnit, error)
 	GetNextAvailableUnit(roomId string) (*RoomUnit, error)
 	Create(req *dto.CreateRoomUnitRequest) error
 	Update(id string, req *dto.UpdateRoomUnitRequest) error
@@ -51,6 +52,10 @@ func (s *roomUnitService) GetByRoomId(roomId string) ([]RoomUnit, error) {
 
 func (s *roomUnitService) GetByFloorId(floorId string) ([]RoomUnit, error) {
 	return s.repo.GetByFloorId(floorId)
+}
+
+func (s *roomUnitService) GetByFilterWithDates(roomId, floorId string, checkInDate, checkOutDate *time.Time) ([]RoomUnit, error) {
+	return s.repo.GetByFilterWithDates(roomId, floorId, checkInDate, checkOutDate)
 }
 
 func (s *roomUnitService) GetNextAvailableUnit(roomId string) (*RoomUnit, error) {

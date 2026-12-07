@@ -45,6 +45,7 @@ type ReservationRoomInput struct {
 	RoomId            string                  `json:"room_id" binding:"required"`
 	RoomRateId        *string                 `json:"room_rate_id"`
 	RoomUnitId        *string                 `json:"room_unit_id"`
+	UnitId            *string                 `json:"unit_id"`
 	RatePlan          string                  `json:"rate_plan"`
 	OfferCode         *string                 `json:"offer_code"`
 	Adults            int                     `json:"adults"`
@@ -72,6 +73,7 @@ type CreateReservationRequest struct {
 	// Legacy single-room fields (still supported for backward compatibility)
 	RoomId           string  `json:"room_id" form:"room_id"`
 	RoomUnitId       *string `json:"room_unit_id" form:"room_unit_id"`
+	UnitId           *string `json:"unit_id" form:"unit_id"`
 	RoomRateId       *string `json:"room_rate_id" form:"room_rate_id"`
 	RatePlan         string  `json:"rate_plan" form:"rate_plan"`
 	FullName         string  `json:"full_name" form:"full_name"`
@@ -87,8 +89,11 @@ type CreateReservationRequest struct {
 	// Primary Contact & Directory Autofill & Address / Identification
 	GuestId           *string              `json:"guest_id" form:"guest_id"`
 	SaveGuestProfile  *bool                `json:"save_guest_profile" form:"save_guest_profile"`
+	Title             string               `json:"title" form:"title"`
 	FirstName         string               `json:"first_name" form:"first_name"`
 	LastName          string               `json:"last_name" form:"last_name"`
+	DateOfBirth       string               `json:"date_of_birth" form:"date_of_birth"`
+	Nationality       string               `json:"nationality" form:"nationality"`
 	Phone             string               `json:"phone" form:"phone"`
 	PhoneNumber       string               `json:"phone_number" form:"phone_number"`
 	Organization      string               `json:"organization" form:"organization"`
@@ -102,7 +107,10 @@ type CreateReservationRequest struct {
 	ZipCode           string               `json:"zip_code" form:"zip_code"`
 	Postal            string               `json:"postal" form:"postal"`
 	IdentityTypeId    *string              `json:"identity_type_id" form:"identity_type_id"`
+	IdentityTypeOther string               `json:"identity_type_other" form:"identity_type_other"`
 	IdentityNumber    string               `json:"identity_number" form:"identity_number"`
+	PurposeOfStay     string               `json:"purpose_of_stay" form:"purpose_of_stay"`
+	BookedBy          string               `json:"booked_by" form:"booked_by"`
 	PrimaryContact    *PrimaryContactInput `json:"primary_contact"`
 
 	// Status, Source, Payment Card & Financial Summary
@@ -125,11 +133,14 @@ type CreateReservationRequest struct {
 	CardLast4            string           `json:"card_last4" form:"card_last4"`
 	PaymentCardNumber    string           `json:"payment_card_number" form:"payment_card_number"`
 	PaymentCard          *PaymentCardInput `json:"payment_card"`
-	ChannelId            *string `json:"channel_id" form:"channel_id"`
-	BookingSource        string  `json:"booking_source" form:"booking_source"`
-	IsEarlyCheckin       *bool   `json:"is_early_checkin" form:"is_early_checkin"`
-	EstimatedArrivalTime *string `json:"estimated_arrival_time" form:"estimated_arrival_time"`
-	Notes                string  `json:"notes" form:"notes"`
+	ChannelId             *string  `json:"channel_id" form:"channel_id"`
+	BookingSource         string   `json:"booking_source" form:"booking_source"`
+	IsEarlyCheckin        *bool    `json:"is_early_checkin" form:"is_early_checkin"`
+	EstimatedArrivalTime  *string  `json:"estimated_arrival_time" form:"estimated_arrival_time"`
+	EstimatedCheckoutTime *string  `json:"estimated_checkout_time" form:"estimated_checkout_time"`
+	RoomPreferences       []string `json:"room_preferences" form:"room_preferences"`
+	SpecialRequests       string   `json:"special_requests" form:"special_requests"`
+	Notes                 string   `json:"notes" form:"notes"`
 
 	// Multi-room, Additional Guests, and Extras
 	Rooms  []ReservationRoomInput  `json:"rooms"`
@@ -140,13 +151,17 @@ type CreateReservationRequest struct {
 type UpdateReservationRequest struct {
 	RoomId               string                  `json:"room_id" form:"room_id"`
 	RoomUnitId           *string                 `json:"room_unit_id" form:"room_unit_id"`
+	UnitId               *string                 `json:"unit_id" form:"unit_id"`
 	RoomRateId           *string                 `json:"room_rate_id" form:"room_rate_id"`
 	RatePlan             string                  `json:"rate_plan" form:"rate_plan"`
 	UserId               string                  `json:"user_id" form:"user_id"`
 	GuestId              *string                 `json:"guest_id" form:"guest_id"`
+	Title                string                  `json:"title" form:"title"`
 	FirstName            string                  `json:"first_name" form:"first_name"`
 	LastName             string                  `json:"last_name" form:"last_name"`
 	FullName             string                  `json:"full_name" form:"full_name"`
+	DateOfBirth          string                  `json:"date_of_birth" form:"date_of_birth"`
+	Nationality          string                  `json:"nationality" form:"nationality"`
 	Email                string                  `json:"email" form:"email"`
 	Phone                string                  `json:"phone" form:"phone"`
 	PhoneNumber          string                  `json:"phone_number" form:"phone_number"`
@@ -161,7 +176,10 @@ type UpdateReservationRequest struct {
 	ZipCode              string                  `json:"zip_code" form:"zip_code"`
 	Postal               string                  `json:"postal" form:"postal"`
 	IdentityTypeId       *string                 `json:"identity_type_id" form:"identity_type_id"`
+	IdentityTypeOther    string                  `json:"identity_type_other" form:"identity_type_other"`
 	IdentityNumber       string                  `json:"identity_number" form:"identity_number"`
+	PurposeOfStay        string                  `json:"purpose_of_stay" form:"purpose_of_stay"`
+	BookedBy             string                  `json:"booked_by" form:"booked_by"`
 	PrimaryContact       *PrimaryContactInput    `json:"primary_contact"`
 	CheckInDate          string                  `json:"check_in_date" form:"check_in_date"`
 	CheckOutDate         string                  `json:"check_out_date" form:"check_out_date"`
@@ -189,11 +207,14 @@ type UpdateReservationRequest struct {
 	IncludeTax           *bool                   `json:"include_tax" form:"include_tax"`
 	TaxRate              *float64                `json:"tax_rate" form:"tax_rate"`
 	TotalRate            *float64                `json:"total_rate" form:"total_rate"`
-	ChannelId            *string                 `json:"channel_id" form:"channel_id"`
-	BookingSource        string                  `json:"booking_source" form:"booking_source"`
-	IsEarlyCheckin       *bool                   `json:"is_early_checkin" form:"is_early_checkin"`
-	EstimatedArrivalTime *string                 `json:"estimated_arrival_time" form:"estimated_arrival_time"`
-	Notes                string                  `json:"notes" form:"notes"`
+	ChannelId             *string                 `json:"channel_id" form:"channel_id"`
+	BookingSource         string                  `json:"booking_source" form:"booking_source"`
+	IsEarlyCheckin        *bool                   `json:"is_early_checkin" form:"is_early_checkin"`
+	EstimatedArrivalTime  *string                 `json:"estimated_arrival_time" form:"estimated_arrival_time"`
+	EstimatedCheckoutTime *string                 `json:"estimated_checkout_time" form:"estimated_checkout_time"`
+	RoomPreferences       []string                `json:"room_preferences" form:"room_preferences"`
+	SpecialRequests       string                  `json:"special_requests" form:"special_requests"`
+	Notes                 string                  `json:"notes" form:"notes"`
 	Rooms                []ReservationRoomInput  `json:"rooms"`
 	Guests               []ReservationGuestInput `json:"guests"`
 	Extras               []ReservationExtraInput `json:"extras"`
