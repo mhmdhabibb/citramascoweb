@@ -54,7 +54,7 @@ func main() {
 		&facility.Facility{}, &facility.RoomTypeFacility{}, &facility.RoomTypeImage{},
 		&floor.Floor{},
 		&rate.RoomRate{},
-		&rooms.Room{},
+		&rooms.Room{}, &rooms.RoomFacility{}, &rooms.RoomPhoto{},
 		&unit.RoomStatus{}, &unit.RoomUnit{},
 		&guest.IdentityType{}, &guest.Guest{},
 		&channel.Channel{},
@@ -67,16 +67,6 @@ func main() {
 		&inventory.InventoryItem{}, &inventory.InventoryTransaction{}, &inventory.InventoryStockTake{},
 		&service_request.ServiceRequest{},
 	)
-
-	// Seed default master data
-	rbac.SeedDefaultRoles(db)
-	guest.SeedDefaultIdentityTypes(db)
-	facility.SeedDefaultFacilities(db)
-	sla.SeedDefaultSLAPolicies(db)
-	pricing.SeedDefaultSeasons(db)
-	unit.SeedDefaultRoomStatuses(db)
-	types.SeedDefaultBedTypes(db)
-	payment.SeedDefaultPaymentMethods(db)
 
 	corsConfig := cors.Config{
 		AllowOrigins:     []string{"*"},

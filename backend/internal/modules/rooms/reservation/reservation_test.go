@@ -8,7 +8,9 @@ import (
 	"citramascoweb-backend/internal/modules/offer"
 	"citramascoweb-backend/internal/modules/pricing"
 	"citramascoweb-backend/internal/modules/rooms"
+	"citramascoweb-backend/internal/modules/rooms/category"
 	"citramascoweb-backend/internal/modules/rooms/rate"
+	"citramascoweb-backend/internal/modules/rooms/types"
 	"citramascoweb-backend/internal/modules/rooms/unit"
 	"encoding/xml"
 	"errors"
@@ -223,6 +225,21 @@ func (m *mockRoomRepo) CountRoomsWithOfferCode(c, e string) (int64, error) { ret
 func (m *mockRoomRepo) DecrementOfferQuota(code string) error              { return nil }
 func (m *mockRoomRepo) IncrementOfferQuota(code string) error              { return nil }
 func (m *mockRoomRepo) UpdateStatus(id string, s rooms.RoomStatus) error   { return nil }
+func (m *mockRoomRepo) GetRoomRateById(id string) (*rate.RoomRate, error)  { return nil, errors.New("not found") }
+func (m *mockRoomRepo) GetCategoryById(id string) (*category.Category, error) {
+	return nil, errors.New("not found")
+}
+func (m *mockRoomRepo) GetTypeById(id string) (*types.Types, error) { return nil, errors.New("not found") }
+func (m *mockRoomRepo) GetFacilities(roomId string) ([]rooms.RoomFacility, error) {
+	return nil, nil
+}
+func (m *mockRoomRepo) SyncFacilities(roomId string, ids []string) error { return nil }
+func (m *mockRoomRepo) GetPhotos(roomId string) ([]rooms.RoomPhoto, error) {
+	return nil, nil
+}
+func (m *mockRoomRepo) AddPhotos(roomId string, photos []rooms.RoomPhoto) error { return nil }
+func (m *mockRoomRepo) DeletePhoto(roomId, photoId string) error                { return nil }
+func (m *mockRoomRepo) SetPrimaryPhoto(roomId, photoId string) error            { return nil }
 
 func TestScreenshotQuoteCalculation(t *testing.T) {
 	resRepo := newMockReservationRepo()

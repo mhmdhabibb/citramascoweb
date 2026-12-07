@@ -2,10 +2,8 @@ package facility
 
 import (
 	"citramascoweb-backend/internal/middlewares"
-	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -37,36 +35,4 @@ func (m *FacilityModule) RegisterRoutes(r *gin.RouterGroup) {
 	roomTypes.POST("/:roomTypeId/images", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.handler.AddRoomImage)
 	roomTypes.DELETE("/images/:imageId", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.handler.DeleteRoomImage)
 	roomTypes.PATCH("/:roomTypeId/images/:imageId/primary", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.handler.SetPrimaryRoomImage)
-}
-
-func SeedDefaultFacilities(db *gorm.DB) {
-	defaults := []struct {
-		Name string
-		Icon string
-	}{
-		{Name: "High-Speed WiFi", Icon: "wifi"},
-		{Name: "Air Conditioning", Icon: "wind"},
-		{Name: "Smart TV 43 inch", Icon: "tv"},
-		{Name: "Water Heater", Icon: "droplets"},
-		{Name: "Free Breakfast", Icon: "utensils"},
-		{Name: "Bathtub", Icon: "bath"},
-		{Name: "Safe Deposit Box", Icon: "shield"},
-		{Name: "Coffee & Tea Maker", Icon: "coffee"},
-		{Name: "Working Desk & Chair", Icon: "briefcase"},
-		{Name: "Mini Refrigerator", Icon: "refrigerator"},
-	}
-
-	for _, item := range defaults {
-		var count int64
-		db.Model(&Facility{}).Where("name = ?", item.Name).Count(&count)
-		if count == 0 {
-			db.Create(&Facility{
-				Id:        uuid.New().String(),
-				Name:      item.Name,
-				Icon:      item.Icon,
-				CreatedAt: time.Now(),
-				UpdatedAt: time.Now(),
-			})
-		}
-	}
 }

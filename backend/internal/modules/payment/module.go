@@ -3,10 +3,8 @@ package payment
 import (
 	"citramascoweb-backend/internal/middlewares"
 	"citramascoweb-backend/internal/modules/notification"
-	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -42,26 +40,4 @@ func (m *PaymentModule) RegisterRoutes(r *gin.RouterGroup) {
 	payments.POST("/:id/verify", middlewares.RoleMiddleware("admin", "manager", "finance"), m.handler.VerifyPayment)
 	payments.POST("/:id/refund", middlewares.RoleMiddleware("admin", "manager", "finance"), m.handler.RefundPayment)
 	payments.DELETE("/:id", middlewares.RoleMiddleware("admin", "manager"), m.handler.DeletePayment)
-}
-
-func SeedDefaultPaymentMethods(db *gorm.DB) {
-	defaults := []PaymentMethodConfig{
-		{Code: "cash", Name: "Cash", Category: "cash", SurchargeType: "none", SurchargeValue: 0, AccountCode: "1-101", IsActive: true, RequiresRef: false},
-		{Code: "bank_transfer", Name: "Bank Transfer", Category: "bank_transfer", SurchargeType: "none", SurchargeValue: 0, AccountCode: "1-102", IsActive: true, RequiresRef: true},
-		{Code: "visa", Name: "Visa", Category: "card", SurchargeType: "none", SurchargeValue: 0, AccountCode: "1-102", IsActive: true, RequiresRef: true},
-		{Code: "mastercard", Name: "Mastercard", Category: "card", SurchargeType: "none", SurchargeValue: 0, AccountCode: "1-102", IsActive: true, RequiresRef: true},
-		{Code: "qris", Name: "QRIS", Category: "ewallet", SurchargeType: "none", SurchargeValue: 0, AccountCode: "1-102", IsActive: true, RequiresRef: true},
-		{Code: "ota_collect", Name: "OTA Collect", Category: "ota", SurchargeType: "none", SurchargeValue: 0, AccountCode: "1-102", IsActive: true, RequiresRef: true},
-	}
-
-	for _, item := range defaults {
-		var count int64
-		db.Model(&PaymentMethodConfig{}).Where("code = ?", item.Code).Count(&count)
-		if count == 0 {
-			item.Id = uuid.New().String()
-			item.CreatedAt = time.Now()
-			item.UpdatedAt = time.Now()
-			db.Create(&item)
-		}
-	}
 }
