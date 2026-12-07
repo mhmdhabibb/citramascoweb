@@ -78,6 +78,7 @@ func main() {
 	}
 
 	app.Use(cors.New(corsConfig))
+	app.Static("/uploads", "./uploads")
 
 	// Live API service monitoring and metrics collector
 	monitoringModule := monitoring.InitModule(db)

@@ -1,6 +1,7 @@
 package rooms
 
 import (
+	"bytes"
 	"citramascoweb-backend/internal/dto"
 	"citramascoweb-backend/internal/modules/offer"
 	"citramascoweb-backend/internal/modules/rooms/category"
@@ -8,8 +9,15 @@ import (
 	"citramascoweb-backend/internal/modules/rooms/types"
 	"errors"
 	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 type mockRoomRepo struct {
@@ -174,5 +182,45 @@ func TestMaxTenPhotosLimit(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatalf("expected error when uploading 11 photos (>10)")
+	}
+}
+
+func TestStoreRoomMultipartImageLocalFallback(t *testing.T) {
+	origWd, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	_ = os.Chdir(tmpDir)
+	defer func() { _ = os.Chdir(origWd) }()
+
+	repo := newMockRoomRepo()
+	repo.categories["cat-1"] = &category.Category{Id: "cat-1", Name: "Deluxe"}
+	repo.types["type-1"] = &types.Types{Id: "type-1", Name: "King"}
+	svc := NewRoomService(repo, nil)
+	handler := &roomHandler{roomService: svc, supabaseURL: "", anonKey: ""}
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.POST("/room", handler.Store)
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("category_id", "cat-1")
+	_ = mw.WriteField("type_id", "type-1")
+	_ = mw.WriteField("price", "350000")
+	_ = mw.WriteField("capacity", "2")
+	fw, _ := mw.CreateFormFile("image", "room-default.png")
+	_, _ = fw.Write([]byte("fake-png-content"))
+	_ = mw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/room", &body)
+	req.Host = "localhost:8080"
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "http://localhost:8080/uploads/rooms/room_") {
+		t.Errorf("expected local upload URL in response, got %s", w.Body.String())
 	}
 }

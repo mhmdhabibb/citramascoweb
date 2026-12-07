@@ -1,13 +1,16 @@
 package rooms
 
 import (
+	"citramascoweb-backend/config"
 	"citramascoweb-backend/internal/dto"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -23,42 +26,80 @@ type roomHandler struct {
 func NewRoomHandler(roomService *roomService) *roomHandler {
 	return &roomHandler{
 		roomService: roomService,
-		supabaseURL: os.Getenv("SUPABASE_URL"),
-		anonKey:     os.Getenv("SUPABASE_ANON_KEY"),
+		supabaseURL: strings.TrimRight(strings.TrimSpace(config.Config("SUPABASE_URL")), "/"),
+		anonKey:     strings.TrimSpace(config.Config("SUPABASE_ANON_KEY")),
 	}
 }
 
-func (h *roomHandler) uploadFileHeaderToSupabase(c *gin.Context, header *multipart.FileHeader) (string, error) {
-	file, err := header.Open()
+func (h *roomHandler) uploadFileHeader(c *gin.Context, header *multipart.FileHeader) (string, error) {
+	safeBase := filepath.Base(header.Filename)
+	safeBase = strings.ReplaceAll(safeBase, " ", "_")
+	uniqueFileName := fmt.Sprintf("room_%d_%s", time.Now().UnixNano(), safeBase)
+
+	// Upload to Supabase Storage when configured
+	if h.supabaseURL != "" && h.anonKey != "" {
+		file, err := header.Open()
+		if err != nil {
+			return "", err
+		}
+		defer file.Close()
+
+		uploadURL := fmt.Sprintf("%s/storage/v1/object/room-images/%s", h.supabaseURL, uniqueFileName)
+
+		req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, uploadURL, file)
+		if err != nil {
+			return "", err
+		}
+
+		req.Header.Set("Authorization", "Bearer "+h.anonKey)
+		req.Header.Set("apiKey", h.anonKey)
+		req.Header.Set("Content-Type", header.Header.Get("Content-Type"))
+
+		client := &http.Client{Timeout: 30 * time.Second}
+		resp, err := client.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			return "", fmt.Errorf("supabase storage error dengan status: %d", resp.StatusCode)
+		}
+
+		return fmt.Sprintf("%s/storage/v1/object/public/room-images/%s", h.supabaseURL, uniqueFileName), nil
+	}
+
+	// Local disk fallback when SUPABASE_URL / SUPABASE_ANON_KEY are not configured
+	uploadDir := filepath.Join("uploads", "rooms")
+	if err := os.MkdirAll(uploadDir, 0755); err != nil {
+		return "", err
+	}
+	dstPath := filepath.Join(uploadDir, uniqueFileName)
+
+	src, err := header.Open()
 	if err != nil {
 		return "", err
 	}
-	defer file.Close()
+	defer src.Close()
 
-	uniqueFileName := fmt.Sprintf("room_%d_%s", time.Now().UnixNano(), header.Filename)
-	uploadURL := fmt.Sprintf("%s/storage/v1/object/room-images/%s", h.supabaseURL, uniqueFileName)
-
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, uploadURL, file)
+	dst, err := os.Create(dstPath)
 	if err != nil {
 		return "", err
 	}
+	defer dst.Close()
 
-	req.Header.Set("Authorization", "Bearer "+h.anonKey)
-	req.Header.Set("apiKey", h.anonKey)
-	req.Header.Set("Content-Type", header.Header.Get("Content-Type"))
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
+	if _, err := io.Copy(dst, src); err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("supabase storage error dengan status: %d", resp.StatusCode)
+	scheme := "http"
+	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+		scheme = "https"
 	}
-
-	return fmt.Sprintf("%s/storage/v1/object/public/room-images/%s", h.supabaseURL, uniqueFileName), nil
+	if c.Request.Host != "" {
+		return fmt.Sprintf("%s://%s/uploads/rooms/%s", scheme, c.Request.Host, uniqueFileName), nil
+	}
+	return "/uploads/rooms/" + uniqueFileName, nil
 }
 
 func (h *roomHandler) uploadMultipartPhotos(c *gin.Context) ([]string, error) {
@@ -82,7 +123,7 @@ func (h *roomHandler) uploadMultipartPhotos(c *gin.Context) ([]string, error) {
 
 	urls := make([]string, 0, len(headers))
 	for _, hdr := range headers {
-		u, err := h.uploadFileHeaderToSupabase(c, hdr)
+		u, err := h.uploadFileHeader(c, hdr)
 		if err != nil {
 			return nil, err
 		}
