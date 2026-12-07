@@ -50,6 +50,43 @@ func (s *reservationService) GetById(id string) (*Reservation, error) {
 // Pricing, Weekend Rate, Card Masking & Quote Helpers
 // ---------------------------------------------------------------------------
 
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func accessWindow(checkinDate, checkoutDate time.Time) (time.Time, time.Time) {
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		loc = time.FixedZone("WIB", 7*3600)
+	}
+	validFrom := time.Date(checkinDate.Year(), checkinDate.Month(), checkinDate.Day(), 14, 0, 0, 0, loc)
+	validUntil := time.Date(checkoutDate.Year(), checkoutDate.Month(), checkoutDate.Day(), 12, 0, 0, 0, loc)
+	return validFrom, validUntil
+}
+
+func (s *reservationService) generateAccessCredentialsForReservation(res *Reservation) {
+	if res == nil || res.CheckinDate == nil || res.CheckoutDate == nil {
+		return
+	}
+	validFrom, validUntil := accessWindow(time.Time(*res.CheckinDate), time.Time(*res.CheckoutDate))
+
+	seenUnits := make(map[string]bool)
+	for _, rm := range res.Rooms {
+		if rm.RoomUnitId != nil && *rm.RoomUnitId != "" && !seenUnits[*rm.RoomUnitId] {
+			seenUnits[*rm.RoomUnitId] = true
+			_, _ = s.reservationRepo.EnsureAccessCredential(res.Id, *rm.RoomUnitId, res.GuestId, validFrom, validUntil)
+		}
+	}
+	if res.RoomUnitId != nil && *res.RoomUnitId != "" && !seenUnits[*res.RoomUnitId] {
+		_, _ = s.reservationRepo.EnsureAccessCredential(res.Id, *res.RoomUnitId, res.GuestId, validFrom, validUntil)
+	}
+}
+
 func maskCardNumber(raw string) string {
 	cleaned := strings.TrimSpace(raw)
 	if cleaned == "" {
@@ -427,31 +464,34 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 	}
 
 	// 2. Resolve Contact Information (with Guest Directory Autofill if guest_id is provided)
-	firstName := strings.TrimSpace(req.FirstName)
-	lastName := strings.TrimSpace(req.LastName)
+	var pc dto.PrimaryContactInput
+	if req.PrimaryContact != nil {
+		pc = *req.PrimaryContact
+	}
+	firstName := firstNonEmpty(req.FirstName, pc.FirstName)
+	lastName := firstNonEmpty(req.LastName, pc.LastName)
 	fullName := strings.TrimSpace(req.FullName)
-	emailAddr := strings.TrimSpace(req.Email)
-	phone := strings.TrimSpace(req.Phone)
-	if phone == "" {
-		phone = strings.TrimSpace(req.PhoneNumber)
-	}
-	address := strings.TrimSpace(req.Address)
-	if address == "" {
-		address = strings.TrimSpace(req.StreetAddress)
-	}
-	organization := strings.TrimSpace(req.Organization)
-	city := strings.TrimSpace(req.City)
-	country := strings.TrimSpace(req.Country)
-	postalCode := strings.TrimSpace(req.PostalCode)
+	emailAddr := firstNonEmpty(req.Email, pc.Email)
+	phone := firstNonEmpty(req.Phone, req.PhoneNumber, pc.Phone, pc.PhoneNumber)
+	address := firstNonEmpty(req.Address, req.StreetAddress, pc.Address, pc.StreetAddress)
+	organization := firstNonEmpty(req.Organization, req.Company, req.CompanyName, pc.Organization, pc.Company, pc.CompanyName)
+	city := firstNonEmpty(req.City, pc.City)
+	country := firstNonEmpty(req.Country, pc.Country)
+	postalCode := firstNonEmpty(req.PostalCode, req.ZipCode, req.Postal, pc.PostalCode, pc.ZipCode, pc.Postal)
 	identityTypeId := req.IdentityTypeId
-	identityNumber := strings.TrimSpace(req.IdentityNumber)
+	if identityTypeId == nil {
+		identityTypeId = pc.IdentityTypeId
+	}
+	identityNumber := firstNonEmpty(req.IdentityNumber, pc.IdentityNumber)
 	guestId := req.GuestId
 
+	var existingGuest *guest.Guest
 	if guestId != nil && *guestId != "" {
-		existingGuest, err := s.reservationRepo.GetGuestById(*guestId)
+		g, err := s.reservationRepo.GetGuestById(*guestId)
 		if err != nil {
 			return nil, fmt.Errorf("guest profile not found: %v", err)
 		}
+		existingGuest = g
 		if firstName == "" {
 			firstName = existingGuest.FirstName
 		}
@@ -512,34 +552,95 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 		country = "Indonesia"
 	}
 
-	// Auto-create or link Guest Profile when requested or when creating from front-desk form
-	shouldSaveGuest := (req.SaveGuestProfile != nil && *req.SaveGuestProfile) || (guestId == nil && phone != "" && firstName != "")
-	if (guestId == nil || *guestId == "") && shouldSaveGuest {
-		if matched, err := s.reservationRepo.FindGuestByEmailOrPhone(emailAddr, phone); err == nil && matched != nil {
-			gid := matched.Id
-			guestId = &gid
-		} else {
-			newGuest := &guest.Guest{
-				Id:             uuid.New().String(),
-				FirstName:      firstName,
-				LastName:       lastName,
-				IdentityTypeId: identityTypeId,
-				IdentityNumber: identityNumber,
-				Email:          emailAddr,
-				Phone:          phone,
-				Organization:   organization,
-				City:           city,
-				Country:        country,
-				PostalCode:     postalCode,
-				Nationality:    country,
-				Address:        address,
-				GuestType:      "regular",
-				CreatedAt:      time.Now(),
-				UpdatedAt:      time.Now(),
-			}
-			if err := s.reservationRepo.CreateGuestProfile(newGuest); err == nil {
-				gid := newGuest.Id
+	// Sync newly entered contact/address fields back to existing Guest profile, or auto-create/link
+	if existingGuest != nil {
+		changed := false
+		if organization != "" && existingGuest.Organization != organization {
+			existingGuest.Organization = organization
+			changed = true
+		}
+		if city != "" && existingGuest.City != city {
+			existingGuest.City = city
+			changed = true
+		}
+		if postalCode != "" && existingGuest.PostalCode != postalCode {
+			existingGuest.PostalCode = postalCode
+			changed = true
+		}
+		if address != "" && existingGuest.Address != address {
+			existingGuest.Address = address
+			changed = true
+		}
+		if country != "" && existingGuest.Country != country {
+			existingGuest.Country = country
+			existingGuest.Nationality = country
+			changed = true
+		}
+		if identityTypeId != nil && (existingGuest.IdentityTypeId == nil || *existingGuest.IdentityTypeId != *identityTypeId) {
+			existingGuest.IdentityTypeId = identityTypeId
+			changed = true
+		}
+		if identityNumber != "" && existingGuest.IdentityNumber != identityNumber {
+			existingGuest.IdentityNumber = identityNumber
+			changed = true
+		}
+		if changed {
+			existingGuest.UpdatedAt = time.Now()
+			_ = s.reservationRepo.UpdateGuestProfile(existingGuest)
+		}
+	} else {
+		shouldSaveGuest := (req.SaveGuestProfile != nil && *req.SaveGuestProfile) || (phone != "" && firstName != "")
+		if shouldSaveGuest {
+			if matched, err := s.reservationRepo.FindGuestByEmailOrPhone(emailAddr, phone); err == nil && matched != nil {
+				gid := matched.Id
 				guestId = &gid
+				if organization != "" {
+					matched.Organization = organization
+				}
+				if city != "" {
+					matched.City = city
+				}
+				if postalCode != "" {
+					matched.PostalCode = postalCode
+				}
+				if address != "" {
+					matched.Address = address
+				}
+				if country != "" {
+					matched.Country = country
+					matched.Nationality = country
+				}
+				if identityTypeId != nil {
+					matched.IdentityTypeId = identityTypeId
+				}
+				if identityNumber != "" {
+					matched.IdentityNumber = identityNumber
+				}
+				matched.UpdatedAt = time.Now()
+				_ = s.reservationRepo.UpdateGuestProfile(matched)
+			} else {
+				newGuest := &guest.Guest{
+					Id:             uuid.New().String(),
+					FirstName:      firstName,
+					LastName:       lastName,
+					IdentityTypeId: identityTypeId,
+					IdentityNumber: identityNumber,
+					Email:          emailAddr,
+					Phone:          phone,
+					Organization:   organization,
+					City:           city,
+					Country:        country,
+					PostalCode:     postalCode,
+					Nationality:    country,
+					Address:        address,
+					GuestType:      "regular",
+					CreatedAt:      time.Now(),
+					UpdatedAt:      time.Now(),
+				}
+				if err := s.reservationRepo.CreateGuestProfile(newGuest); err == nil {
+					gid := newGuest.Id
+					guestId = &gid
+				}
 			}
 		}
 	}
@@ -626,6 +727,18 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 				return nil, errors.New("selected room unit is not available for the selected dates")
 			}
 			usedUnitIds[*rmIn.RoomUnitId] = true
+		} else {
+			// Auto-assign the next available physical unit so key access can be generated immediately on booking
+			if availUnits, err := s.reservationRepo.GetAvailableRoomUnits(rmIn.RoomId, checkinDate, checkoutDate, ""); err == nil {
+				for _, u := range availUnits {
+					if !usedUnitIds[u.Id] {
+						uid := u.Id
+						rmIn.RoomUnitId = &uid
+						usedUnitIds[uid] = true
+						break
+					}
+				}
+			}
 		}
 
 		nightlyRate, _, _, wkActive, computedTotalRate, _ := s.calculateRoomPricing(
@@ -844,16 +957,23 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 		txStatus = TransactionStatusDownPayment
 	}
 
+	var payCard dto.PaymentCardInput
+	if req.PaymentCard != nil {
+		payCard = *req.PaymentCard
+	}
+	cardType := firstNonEmpty(req.CardType, req.PaymentCardType, payCard.CardType)
+	rawCardNum := firstNonEmpty(req.CardNumber, req.CardNumberMasked, req.CardLast4, req.PaymentCardNumber, payCard.CardNumber, payCard.CardNumberMasked, payCard.CardLast4, payCard.PaymentCardNumber)
+
 	payMethod := "bank_transfer"
 	if req.PaymentMethod != "" {
 		payMethod = req.PaymentMethod
-	} else if req.CardType != "" {
-		payMethod = req.CardType
+	} else if cardType != "" {
+		payMethod = cardType
 	} else if req.ChannelId != nil && *req.ChannelId != "" {
 		payMethod = "ota_collect"
 	}
 
-	maskedCard := maskCardNumber(req.CardNumber)
+	maskedCard := maskCardNumber(rawCardNum)
 	bookingSource := strings.TrimSpace(req.BookingSource)
 	if bookingSource == "" {
 		if req.ChannelId != nil && *req.ChannelId != "" {
@@ -898,7 +1018,7 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 			ReservationId:    reservationId,
 			Amount:           totalReceived,
 			PaymentMethod:    payMethod,
-			CardType:         req.CardType,
+			CardType:         cardType,
 			CardNumberMasked: maskedCard,
 			Status:           "received",
 			PaidAt:           time.Now(),
@@ -935,7 +1055,7 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 		Status:               resStatus,
 		TransactionStatus:    txStatus,
 		PaymentMethod:        payMethod,
-		CardType:             req.CardType,
+		CardType:             cardType,
 		CardNumberMasked:     maskedCard,
 		NumberOfAdult:        totalAdults,
 		NumberOfChildren:     &totalChildren,
@@ -975,6 +1095,9 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 	if err := s.reservationRepo.Create(newReservation); err != nil {
 		return nil, err
 	}
+
+	// Auto-generate room access key credentials for all assigned units
+	s.generateAccessCredentialsForReservation(newReservation)
 
 	if newReservation.Deposit > 0 && s.notifier != nil {
 		_ = s.notifier.NotifyFinanceDeposit(newReservation.Deposit, newReservation.FullName, newReservation.Code, newReservation.Id)
@@ -1026,50 +1149,52 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 	}
 
 	// Update contact & identification
+	var pc dto.PrimaryContactInput
+	if req.PrimaryContact != nil {
+		pc = *req.PrimaryContact
+	}
 	if req.GuestId != nil {
 		reservation.GuestId = req.GuestId
 	}
-	if req.FirstName != "" {
-		reservation.FirstName = req.FirstName
+	if v := firstNonEmpty(req.FirstName, pc.FirstName); v != "" {
+		reservation.FirstName = v
 	}
-	if req.LastName != "" {
-		reservation.LastName = req.LastName
+	if v := firstNonEmpty(req.LastName, pc.LastName); v != "" {
+		reservation.LastName = v
 	}
 	if req.FullName != "" {
 		reservation.FullName = req.FullName
-	} else if req.FirstName != "" || req.LastName != "" {
+	} else if req.FirstName != "" || req.LastName != "" || pc.FirstName != "" || pc.LastName != "" {
 		reservation.FullName = strings.TrimSpace(reservation.FirstName + " " + reservation.LastName)
 	}
-	if req.Email != "" {
-		reservation.Email = req.Email
+	if v := firstNonEmpty(req.Email, pc.Email); v != "" {
+		reservation.Email = v
 	}
-	if req.Phone != "" {
-		reservation.Phone = req.Phone
-	} else if req.PhoneNumber != "" {
-		reservation.Phone = req.PhoneNumber
+	if v := firstNonEmpty(req.Phone, req.PhoneNumber, pc.Phone, pc.PhoneNumber); v != "" {
+		reservation.Phone = v
 	}
-	if req.Organization != "" {
-		reservation.Organization = req.Organization
+	if v := firstNonEmpty(req.Organization, req.Company, req.CompanyName, pc.Organization, pc.Company, pc.CompanyName); v != "" {
+		reservation.Organization = v
 	}
-	if req.City != "" {
-		reservation.City = req.City
+	if v := firstNonEmpty(req.City, pc.City); v != "" {
+		reservation.City = v
 	}
-	if req.Address != "" {
-		reservation.Address = req.Address
-	} else if req.StreetAddress != "" {
-		reservation.Address = req.StreetAddress
+	if v := firstNonEmpty(req.Address, req.StreetAddress, pc.Address, pc.StreetAddress); v != "" {
+		reservation.Address = v
 	}
-	if req.Country != "" {
-		reservation.Country = req.Country
+	if v := firstNonEmpty(req.Country, pc.Country); v != "" {
+		reservation.Country = v
 	}
-	if req.PostalCode != "" {
-		reservation.PostalCode = req.PostalCode
+	if v := firstNonEmpty(req.PostalCode, req.ZipCode, req.Postal, pc.PostalCode, pc.ZipCode, pc.Postal); v != "" {
+		reservation.PostalCode = v
 	}
 	if req.IdentityTypeId != nil {
 		reservation.IdentityTypeId = req.IdentityTypeId
+	} else if pc.IdentityTypeId != nil {
+		reservation.IdentityTypeId = pc.IdentityTypeId
 	}
-	if req.IdentityNumber != "" {
-		reservation.IdentityNumber = req.IdentityNumber
+	if v := firstNonEmpty(req.IdentityNumber, pc.IdentityNumber); v != "" {
+		reservation.IdentityNumber = v
 	}
 
 	// Dates
@@ -1491,11 +1616,15 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 	if req.PaymentMethod != "" {
 		reservation.PaymentMethod = req.PaymentMethod
 	}
-	if req.CardType != "" {
-		reservation.CardType = req.CardType
+	var payCard dto.PaymentCardInput
+	if req.PaymentCard != nil {
+		payCard = *req.PaymentCard
 	}
-	if req.CardNumber != "" {
-		reservation.CardNumberMasked = maskCardNumber(req.CardNumber)
+	if ct := firstNonEmpty(req.CardType, req.PaymentCardType, payCard.CardType); ct != "" {
+		reservation.CardType = ct
+	}
+	if cn := firstNonEmpty(req.CardNumber, req.CardNumberMasked, req.CardLast4, req.PaymentCardNumber, payCard.CardNumber, payCard.CardNumberMasked, payCard.CardLast4, payCard.PaymentCardNumber); cn != "" {
+		reservation.CardNumberMasked = maskCardNumber(cn)
 	}
 	if req.IsEarlyCheckin != nil {
 		reservation.IsEarlyCheckin = req.IsEarlyCheckin
@@ -1512,6 +1641,10 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 		return nil, err
 	}
 
+	if updated, err := s.reservationRepo.GetById(id); err == nil {
+		s.generateAccessCredentialsForReservation(updated)
+		return updated, nil
+	}
 	return s.reservationRepo.GetById(id)
 }
 
@@ -1542,6 +1675,10 @@ func (s *reservationService) ApproveReservation(id string) error {
 
 	if err := s.reservationRepo.ApproveReservation(id); err != nil {
 		return err
+	}
+
+	if approved, err := s.reservationRepo.GetById(id); err == nil {
+		s.generateAccessCredentialsForReservation(approved)
 	}
 
 	if s.emailService != nil && reservation.Email != "" {
@@ -1603,6 +1740,7 @@ func (s *reservationService) CancelReservation(id string) error {
 	if err := s.reservationRepo.CancelReservation(id); err != nil {
 		return err
 	}
+	_ = s.reservationRepo.RevokeReservationCredentials(id)
 
 	if reservation.IsOffer != nil && *reservation.IsOffer && reservation.OfferCode != nil && *reservation.OfferCode != "" {
 		_ = s.roomRepo.IncrementOfferQuota(*reservation.OfferCode)
@@ -1645,6 +1783,7 @@ func (s *reservationService) RejectReservation(id string) error {
 	if err := s.reservationRepo.RejectReservation(id); err != nil {
 		return err
 	}
+	_ = s.reservationRepo.RevokeReservationCredentials(id)
 
 	if reservation.IsOffer != nil && *reservation.IsOffer && reservation.OfferCode != nil && *reservation.OfferCode != "" {
 		_ = s.roomRepo.IncrementOfferQuota(*reservation.OfferCode)
@@ -1949,7 +2088,11 @@ func (s *reservationService) CheckInWithForm(id string, userId string, req *dto.
 	if err := s.reservationRepo.CheckIn(id, reservation.RoomId, userId); err != nil {
 		return nil, err
 	}
-	return s.reservationRepo.GetById(id)
+	checkedIn, err := s.reservationRepo.GetById(id)
+	if err == nil {
+		s.generateAccessCredentialsForReservation(checkedIn)
+	}
+	return checkedIn, err
 }
 
 func (s *reservationService) CheckOut(id string, userId string) error {
@@ -1976,7 +2119,11 @@ func (s *reservationService) CheckOutWithDetails(id string, userId string, req *
 		_ = s.reservationRepo.Update(reservation, id)
 	}
 
-	return s.reservationRepo.CheckOut(id, reservation.RoomId, userId)
+	if err := s.reservationRepo.CheckOut(id, reservation.RoomId, userId); err != nil {
+		return err
+	}
+	_ = s.reservationRepo.RevokeReservationCredentials(id)
+	return nil
 }
 
 func (s *reservationService) GetCheckInForm(id string) (*dto.CheckInRegistrationForm, error) {

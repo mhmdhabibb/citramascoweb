@@ -19,10 +19,14 @@ type CreateGuestRequest struct {
 	DateOfBirth       string  `json:"date_of_birth"`
 	Email          string  `json:"email"`
 	Phone          string  `json:"phone"`
-	Organization   string  `json:"organization"`
-	City           string  `json:"city"`
-	Country        string  `json:"country"`
-	PostalCode     string  `json:"postal_code"`
+	Organization      string  `json:"organization"`
+	Company           string  `json:"company"`
+	CompanyName       string  `json:"company_name"`
+	City              string  `json:"city"`
+	Country           string  `json:"country"`
+	PostalCode        string  `json:"postal_code"`
+	ZipCode           string  `json:"zip_code"`
+	Postal            string  `json:"postal"`
 	Nationality    string  `json:"nationality"`
 	Address        string  `json:"address"`
 	GuestType      string  `json:"guest_type"`
@@ -39,10 +43,14 @@ type UpdateGuestRequest struct {
 	DateOfBirth       string  `json:"date_of_birth"`
 	Email          string  `json:"email"`
 	Phone          string  `json:"phone"`
-	Organization   string  `json:"organization"`
-	City           string  `json:"city"`
-	Country        string  `json:"country"`
-	PostalCode     string  `json:"postal_code"`
+	Organization      string  `json:"organization"`
+	Company           string  `json:"company"`
+	CompanyName       string  `json:"company_name"`
+	City              string  `json:"city"`
+	Country           string  `json:"country"`
+	PostalCode        string  `json:"postal_code"`
+	ZipCode           string  `json:"zip_code"`
+	Postal            string  `json:"postal"`
 	Nationality    string  `json:"nationality"`
 	Address        string  `json:"address"`
 	GuestType      string  `json:"guest_type"`

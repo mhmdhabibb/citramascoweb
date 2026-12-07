@@ -3,10 +3,13 @@ package reservation
 import (
 	"citramascoweb-backend/internal/dto"
 	"citramascoweb-backend/internal/modules/channel"
+	"citramascoweb-backend/internal/modules/finance"
 	"citramascoweb-backend/internal/modules/guest"
+	"citramascoweb-backend/internal/modules/payment"
 	"citramascoweb-backend/internal/modules/rooms"
 	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/unit"
+	"citramascoweb-backend/internal/modules/smartlock"
 	"time"
 
 	"gorm.io/gorm"
@@ -134,16 +137,39 @@ type Reservation struct {
 	CancellationReason *string    `gorm:"type:text" json:"cancellation_reason"`
 
 	// Child collections
-	Rooms    []ReservationRoom    `gorm:"foreignKey:ReservationId" json:"rooms,omitempty"`
-	Guests   []ReservationGuest   `gorm:"foreignKey:ReservationId" json:"guests,omitempty"`
-	Extras   []ReservationExtra   `gorm:"foreignKey:ReservationId" json:"extras,omitempty"`
-	Payments []ReservationPayment `gorm:"foreignKey:ReservationId" json:"payments,omitempty"`
-	Items    []ReservationItem    `gorm:"foreignKey:ReservationId" json:"items,omitempty"`
-	Logs     []ReservationLog     `gorm:"foreignKey:ReservationId" json:"logs,omitempty"`
+	Rooms               []ReservationRoom                `gorm:"foreignKey:ReservationId" json:"rooms,omitempty"`
+	Guests              []ReservationGuest               `gorm:"foreignKey:ReservationId" json:"guests,omitempty"`
+	Extras              []ReservationExtra               `gorm:"foreignKey:ReservationId" json:"extras,omitempty"`
+	Payments            []ReservationPayment             `gorm:"foreignKey:ReservationId" json:"payments,omitempty"`
+	PaymentTransactions []payment.Payment                `gorm:"foreignKey:ReservationId" json:"payment_transactions,omitempty"`
+	Transactions        []finance.GeneralJournal         `gorm:"foreignKey:ReservationId" json:"transactions,omitempty"`
+	TransactionSummary  *ReservationTransactionSummary   `gorm:"-" json:"transaction_summary,omitempty"`
+	AccessCredentials   []smartlock.RoomAccessCredential `gorm:"foreignKey:ReservationId" json:"access_credentials,omitempty"`
+	Items               []ReservationItem                `gorm:"foreignKey:ReservationId" json:"items,omitempty"`
+	Logs                []ReservationLog                 `gorm:"foreignKey:ReservationId" json:"logs,omitempty"`
 
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
+type ReservationTransactionSummary struct {
+	TransactionStatus   string  `json:"transaction_status"`
+	PaymentMethod       string  `json:"payment_method"`
+	CardType            string  `json:"card_type"`
+	CardNumberMasked    string  `json:"card_number_masked"`
+	RoomTotal           float64 `json:"room_total"`
+	ExtraPersonTotal    float64 `json:"extra_person_total"`
+	ExtrasTotal         float64 `json:"extras_total"`
+	DiscountAmount      float64 `json:"discount_amount"`
+	CreditCardSurcharge float64 `json:"credit_card_surcharge"`
+	IncludeTax          bool    `json:"include_tax"`
+	TaxRate             float64 `json:"tax_rate"`
+	TaxAmount           float64 `json:"tax_amount"`
+	GrandTotal          float64 `json:"grand_total"`
+	TotalReceived       float64 `json:"total_received"`
+	BalanceDue          float64 `json:"balance_due"`
+	Deposit             int     `json:"deposit"`
 }
 
 type ReservationRoom struct {

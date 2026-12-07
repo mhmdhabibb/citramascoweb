@@ -2,12 +2,18 @@ package reservation
 
 import (
 	"citramascoweb-backend/internal/modules/guest"
+	"citramascoweb-backend/internal/modules/payment"
 	"citramascoweb-backend/internal/modules/pricing"
 	"citramascoweb-backend/internal/modules/rooms"
 	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/unit"
+	"citramascoweb-backend/internal/modules/smartlock"
+	"crypto/rand"
+	"fmt"
+	"math/big"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -54,6 +60,10 @@ type ReservationRepositoryInterface interface {
 	CreatePayment(payment *ReservationPayment) error
 	DeletePayment(id string) error
 
+	// SmartLock Key Access Credentials
+	EnsureAccessCredential(reservationId, roomUnitId string, guestId *string, validFrom, validUntil time.Time) (*smartlock.RoomAccessCredential, error)
+	RevokeReservationCredentials(reservationId string) error
+
 	// Logs & Items
 	GetLogsByReservationId(reservationId string) ([]ReservationLog, error)
 	CreateLog(log *ReservationLog) error
@@ -74,26 +84,89 @@ func NewReservationRepository(db *gorm.DB) ReservationRepositoryInterface {
 func (r *reservationRepo) basePreloads(q *gorm.DB) *gorm.DB {
 	return q.
 		Preload("Room").
+		Preload("Room.Category").
+		Preload("Room.Type").
 		Preload("Room.RoomRate").
+		Preload("Room.Facilities").
+		Preload("Room.Facilities.Facility").
+		Preload("Room.Photos", func(db *gorm.DB) *gorm.DB {
+			return db.Order("sort_order asc, created_at asc")
+		}).
 		Preload("RoomUnit").
 		Preload("RoomUnit.Floor").
+		Preload("RoomUnit.RoomStatus").
 		Preload("Channel").
 		Preload("Guest").
+		Preload("Guest.IdentityType").
 		Preload("IdentityType").
 		Preload("Rooms").
 		Preload("Rooms.Room").
+		Preload("Rooms.Room.Category").
+		Preload("Rooms.Room.Type").
 		Preload("Rooms.RoomRate").
 		Preload("Rooms.RoomUnit").
 		Preload("Rooms.RoomUnit.Floor").
+		Preload("Rooms.RoomUnit.RoomStatus").
 		Preload("Rooms.Guests").
 		Preload("Guests").
 		Preload("Extras").
 		Preload("Payments", func(db *gorm.DB) *gorm.DB {
 			return db.Order("paid_at desc")
 		}).
+		Preload("PaymentTransactions", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at desc")
+		}).
+		Preload("PaymentTransactions.PaymentMethodRef").
+		Preload("Transactions", func(db *gorm.DB) *gorm.DB {
+			return db.Order("date desc")
+		}).
+		Preload("Transactions.Account").
+		Preload("AccessCredentials", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at desc")
+		}).
 		Preload("Logs", func(db *gorm.DB) *gorm.DB {
 			return db.Order("timestamp asc")
 		})
+}
+
+func populateTransactionSummary(res *Reservation) {
+	if res == nil {
+		return
+	}
+	grandTotal := res.TotalAmount
+	if grandTotal <= 0 && res.TotalPrice > 0 {
+		grandTotal = float64(res.TotalPrice)
+	}
+	totalReceived := res.TotalReceived
+	if totalReceived <= 0 && res.Deposit > 0 {
+		totalReceived = float64(res.Deposit)
+	}
+	balanceDue := res.BalanceDue
+	if balanceDue == 0 && grandTotal > totalReceived {
+		balanceDue = grandTotal - totalReceived
+	}
+	roomTotal := res.RoomTotal
+	if roomTotal <= 0 && res.Price > 0 && res.TotalNight > 0 {
+		roomTotal = float64(res.Price * res.TotalNight)
+	}
+	res.TransactionSummary = &ReservationTransactionSummary{
+		TransactionStatus:   string(res.TransactionStatus),
+		PaymentMethod:       res.PaymentMethod,
+		CardType:            res.CardType,
+		CardNumberMasked:    res.CardNumberMasked,
+		RoomTotal:           roomTotal,
+		ExtraPersonTotal:    res.ExtraPersonTotal,
+		ExtrasTotal:         res.ExtrasTotal,
+		DiscountAmount:      res.DiscountAmount,
+		CreditCardSurcharge: res.CreditCardSurcharge,
+		IncludeTax:          res.IncludeTax,
+		TaxRate:             res.TaxRate,
+		TaxAmount:           res.TaxAmount,
+		GrandTotal:          grandTotal,
+		TotalReceived:       totalReceived,
+		BalanceDue:          balanceDue,
+		Deposit:             res.Deposit,
+	}
 }
 
 func (r *reservationRepo) GetAll() ([]Reservation, error) {
@@ -101,6 +174,9 @@ func (r *reservationRepo) GetAll() ([]Reservation, error) {
 	err := r.basePreloads(r.db).Order("created_at desc").Find(&reservations).Error
 	if err != nil {
 		return nil, err
+	}
+	for i := range reservations {
+		populateTransactionSummary(&reservations[i])
 	}
 	return reservations, nil
 }
@@ -111,6 +187,7 @@ func (r *reservationRepo) GetById(id string) (*Reservation, error) {
 	if err != nil {
 		return nil, err
 	}
+	populateTransactionSummary(&reservation)
 	return &reservation, nil
 }
 
@@ -118,7 +195,7 @@ func (r *reservationRepo) Create(reservation *Reservation) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit(
 			"Room", "RoomUnit", "Channel", "Guest", "IdentityType",
-			"Rooms", "Guests", "Extras", "Payments", "Items", "Logs",
+			"Rooms", "Guests", "Extras", "Payments", "PaymentTransactions", "Transactions", "TransactionSummary", "AccessCredentials", "Items", "Logs",
 		).Create(reservation).Error; err != nil {
 			return err
 		}
@@ -162,6 +239,32 @@ func (r *reservationRepo) Create(reservation *Reservation) error {
 			if err := tx.Create(&p).Error; err != nil {
 				return err
 			}
+			// Mirror initial deposit/payment into unified payments table
+			payType := payment.PaymentTypePartial
+			if reservation.TotalAmount > 0 && p.Amount >= reservation.TotalAmount {
+				payType = payment.PaymentTypeFullPayment
+			} else if p.Amount > 0 {
+				payType = payment.PaymentTypeDeposit
+			}
+			paidAt := p.PaidAt
+			tx.Omit("PaymentMethodRef").Create(&payment.Payment{
+				Id:               uuid.New().String(),
+				PaymentNumber:    fmt.Sprintf("PAY-%s-%s", time.Now().Format("20060102"), reservation.Code),
+				ReservationId:    reservation.Id,
+				GuestId:          reservation.GuestId,
+				PaymentType:      payType,
+				PaymentMethod:    p.PaymentMethod,
+				CardType:         p.CardType,
+				CardNumberMasked: p.CardNumberMasked,
+				Currency:         "IDR",
+				Amount:           p.Amount,
+				NetAmount:        p.Amount,
+				Status:           payment.PaymentStatusPaid,
+				PaidAt:           &paidAt,
+				HandledById:      p.HandledById,
+				CreatedAt:        time.Now(),
+				UpdatedAt:        time.Now(),
+			})
 		}
 
 		return nil
@@ -175,7 +278,7 @@ func (r *reservationRepo) Update(reservation *Reservation, id string) error {
 		Omit(
 			"Id", "CreatedAt", "DeletedAt",
 			"Room", "RoomUnit", "Channel", "Guest", "IdentityType",
-			"Rooms", "Guests", "Extras", "Payments", "Items", "Logs",
+			"Rooms", "Guests", "Extras", "Payments", "PaymentTransactions", "Transactions", "TransactionSummary", "AccessCredentials", "Items", "Logs",
 		).
 		Updates(reservation).Error
 }
@@ -249,6 +352,9 @@ func (r *reservationRepo) GetByStatus(status string) ([]Reservation, error) {
 	err := r.basePreloads(r.db).Where("status = ?", status).Find(&reservations).Error
 	if err != nil {
 		return nil, err
+	}
+	for i := range reservations {
+		populateTransactionSummary(&reservations[i])
 	}
 	return reservations, nil
 }
@@ -737,6 +843,59 @@ func (r *reservationRepo) CreatePayment(payment *ReservationPayment) error {
 
 func (r *reservationRepo) DeletePayment(id string) error {
 	return r.db.Where("id = ?", id).Delete(&ReservationPayment{}).Error
+}
+
+// ---------------------------------------------------------------------------
+// SmartLock Key Access Credentials
+// ---------------------------------------------------------------------------
+
+func (r *reservationRepo) EnsureAccessCredential(reservationId, roomUnitId string, guestId *string, validFrom, validUntil time.Time) (*smartlock.RoomAccessCredential, error) {
+	if reservationId == "" || roomUnitId == "" {
+		return nil, nil
+	}
+
+	var existing smartlock.RoomAccessCredential
+	err := r.db.Where("reservation_id = ? AND room_unit_id = ? AND status = ?", reservationId, roomUnitId, "active").
+		First(&existing).Error
+	if err == nil {
+		return &existing, nil
+	}
+
+	n, _ := rand.Int(rand.Reader, big.NewInt(900000))
+	pin := fmt.Sprintf("%06d", n.Int64()+100000)
+	now := time.Now()
+
+	cred := &smartlock.RoomAccessCredential{
+		Id:              uuid.New().String(),
+		ReservationId:   &reservationId,
+		RoomUnitId:      roomUnitId,
+		GuestId:         guestId,
+		CredentialType:  "passcode",
+		CredentialValue: pin,
+		ValidFrom:       validFrom,
+		ValidUntil:      validUntil,
+		Status:          "active",
+		SyncStatus:      "synced",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+
+	if err := r.db.Create(cred).Error; err != nil {
+		return nil, err
+	}
+	return cred, nil
+}
+
+func (r *reservationRepo) RevokeReservationCredentials(reservationId string) error {
+	if reservationId == "" {
+		return nil
+	}
+	return r.db.Model(&smartlock.RoomAccessCredential{}).
+		Where("reservation_id = ? AND status = ?", reservationId, "active").
+		Updates(map[string]interface{}{
+			"status":     "revoked",
+			"updated_at": time.Now(),
+		}).Error
 }
 
 func (r *reservationRepo) GetLogsByReservationId(reservationId string) ([]ReservationLog, error) {

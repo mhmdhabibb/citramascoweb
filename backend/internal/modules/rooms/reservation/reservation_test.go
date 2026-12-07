@@ -12,6 +12,7 @@ import (
 	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/types"
 	"citramascoweb-backend/internal/modules/rooms/unit"
+	"citramascoweb-backend/internal/modules/smartlock"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -29,6 +30,7 @@ type mockReservationRepo struct {
 	extras       map[string][]ReservationExtra
 	payments     map[string][]ReservationPayment
 	guestRows    map[string][]ReservationGuest
+	credentials  map[string][]smartlock.RoomAccessCredential
 }
 
 func newMockReservationRepo() *mockReservationRepo {
@@ -39,6 +41,7 @@ func newMockReservationRepo() *mockReservationRepo {
 		extras:       make(map[string][]ReservationExtra),
 		payments:     make(map[string][]ReservationPayment),
 		guestRows:    make(map[string][]ReservationGuest),
+		credentials:  make(map[string][]smartlock.RoomAccessCredential),
 	}
 }
 
@@ -57,6 +60,8 @@ func (m *mockReservationRepo) GetById(id string) (*Reservation, error) {
 	cp := *r
 	cp.Extras = m.extras[id]
 	cp.Payments = m.payments[id]
+	cp.AccessCredentials = m.credentials[id]
+	populateTransactionSummary(&cp)
 	return &cp, nil
 }
 func (m *mockReservationRepo) Create(res *Reservation) error {
@@ -180,6 +185,34 @@ func (m *mockReservationRepo) CreatePayment(p *ReservationPayment) error {
 	return nil
 }
 func (m *mockReservationRepo) DeletePayment(id string) error                        { return nil }
+func (m *mockReservationRepo) EnsureAccessCredential(reservationId, roomUnitId string, guestId *string, validFrom, validUntil time.Time) (*smartlock.RoomAccessCredential, error) {
+	for _, c := range m.credentials[reservationId] {
+		if c.RoomUnitId == roomUnitId && c.Status == "active" {
+			cp := c
+			return &cp, nil
+		}
+	}
+	cred := smartlock.RoomAccessCredential{
+		Id:              "cred-" + roomUnitId,
+		ReservationId:   &reservationId,
+		RoomUnitId:      roomUnitId,
+		GuestId:         guestId,
+		CredentialType:  "passcode",
+		CredentialValue: "123456",
+		ValidFrom:       validFrom,
+		ValidUntil:      validUntil,
+		Status:          "active",
+		SyncStatus:      "synced",
+	}
+	m.credentials[reservationId] = append(m.credentials[reservationId], cred)
+	return &cred, nil
+}
+func (m *mockReservationRepo) RevokeReservationCredentials(reservationId string) error {
+	for i := range m.credentials[reservationId] {
+		m.credentials[reservationId][i].Status = "revoked"
+	}
+	return nil
+}
 func (m *mockReservationRepo) GetLogsByReservationId(id string) ([]ReservationLog, error) {
 	return nil, nil
 }
@@ -562,5 +595,103 @@ func TestCheckInRegistrationFormAndDocxExport(t *testing.T) {
 		if !strings.Contains(docXml, mustContain) {
 			t.Errorf("expected document.xml to contain %q", mustContain)
 		}
+	}
+}
+
+func TestStoreSavesOrganizationCityPostalCodeAndCardWithAutofillGuest(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	guestId := "guest-hansen"
+	resRepo.guests[guestId] = &guest.Guest{
+		Id:        guestId,
+		FirstName: "Hansen",
+		LastName:  "Jonatan",
+		Email:     "hansenjonatann@gmail.com",
+		Phone:     "+6289502630300",
+	}
+	roomId := "room-1"
+	room := &rooms.Room{
+		Id:       roomId,
+		Name:     "Connecting Room",
+		Price:    700000,
+		Capacity: 2,
+		Status:   rooms.RoomStatusActive,
+	}
+	roomRepo := &mockRoomRepo{rooms: map[string]*rooms.Room{roomId: room}}
+	resRepo.availRooms = []rooms.Room{*room}
+
+	svc := NewReservationService(resRepo, roomRepo, nil, nil)
+	created, err := svc.Store(&dto.CreateReservationRequest{
+		CheckInDate:      "2026-12-10",
+		CheckOutDate:     "2026-12-12",
+		GuestId:          &guestId,
+		FirstName:        "Hansen",
+		LastName:         "Jonatan",
+		Email:            "hansenjonatann@gmail.com",
+		Phone:            "+6289502630300",
+		Company:          "PT Citra Masco",
+		City:             "Batam",
+		Address:          "Nagoya Street",
+		Country:          "Indonesia",
+		ZipCode:          "29432",
+		CardType:         "Visa",
+		CardNumberMasked: "4111-2222-3333-1111",
+		Rooms:            []dto.ReservationRoomInput{{RoomId: roomId, Adults: 2}},
+	}, "staff-1")
+	if err != nil {
+		t.Fatalf("Store failed: %v", err)
+	}
+
+	if created.Organization != "PT Citra Masco" || created.City != "Batam" || created.PostalCode != "29432" || created.CardNumberMasked != "XXXX-XXXX-XXXX-1111" {
+		t.Errorf("expected fields saved on reservation, got org=%q city=%q postal=%q card=%q",
+			created.Organization, created.City, created.PostalCode, created.CardNumberMasked)
+	}
+	g := resRepo.guests[guestId]
+	if g.Organization != "PT Citra Masco" || g.City != "Batam" || g.PostalCode != "29432" {
+		t.Errorf("expected guest profile synced with org/city/postal, got org=%q city=%q postal=%q",
+			g.Organization, g.City, g.PostalCode)
+	}
+}
+
+func TestAutoGenerateKeyAccessOnNewReservation(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	resRepo.availUnits = []unit.RoomUnit{
+		{Id: "unit-101", RoomId: "room-1", RoomNumber: "101", Status: "available", IsActive: true},
+	}
+	roomId := "room-1"
+	room := &rooms.Room{
+		Id:       roomId,
+		Name:     "Connecting Room",
+		Price:    700000,
+		Capacity: 2,
+		Status:   rooms.RoomStatusActive,
+	}
+	roomRepo := &mockRoomRepo{rooms: map[string]*rooms.Room{roomId: room}}
+	resRepo.availRooms = []rooms.Room{*room}
+
+	svc := NewReservationService(resRepo, roomRepo, nil, nil)
+	created, err := svc.Store(&dto.CreateReservationRequest{
+		CheckInDate:  "2026-12-10",
+		CheckOutDate: "2026-12-12",
+		FirstName:    "Hansen",
+		Phone:        "+6289502630300",
+		Status:       "confirmed",
+		Rooms:        []dto.ReservationRoomInput{{RoomId: roomId, Adults: 2}},
+	}, "staff-1")
+	if err != nil {
+		t.Fatalf("Store failed: %v", err)
+	}
+
+	if created.RoomUnitId == nil || *created.RoomUnitId != "unit-101" {
+		t.Fatalf("expected auto-assigned unit-101, got %v", created.RoomUnitId)
+	}
+	if len(created.AccessCredentials) != 1 {
+		t.Fatalf("expected 1 auto-generated access credential on creation, got %d", len(created.AccessCredentials))
+	}
+	cred := created.AccessCredentials[0]
+	if cred.Status != "active" || cred.CredentialType != "passcode" || cred.CredentialValue == "" {
+		t.Errorf("unexpected credential: %+v", cred)
+	}
+	if created.TransactionSummary == nil || created.TransactionSummary.GrandTotal <= 0 {
+		t.Errorf("expected populated TransactionSummary, got %+v", created.TransactionSummary)
 	}
 }

@@ -1,5 +1,33 @@
 package dto
 
+type PrimaryContactInput struct {
+	FirstName      string  `json:"first_name"`
+	LastName       string  `json:"last_name"`
+	Email          string  `json:"email"`
+	Phone          string  `json:"phone"`
+	PhoneNumber    string  `json:"phone_number"`
+	Organization   string  `json:"organization"`
+	Company        string  `json:"company"`
+	CompanyName    string  `json:"company_name"`
+	City           string  `json:"city"`
+	Address        string  `json:"address"`
+	StreetAddress  string  `json:"street_address"`
+	Country        string  `json:"country"`
+	PostalCode     string  `json:"postal_code"`
+	ZipCode        string  `json:"zip_code"`
+	Postal         string  `json:"postal"`
+	IdentityTypeId *string `json:"identity_type_id"`
+	IdentityNumber string  `json:"identity_number"`
+}
+
+type PaymentCardInput struct {
+	CardType          string `json:"card_type"`
+	CardNumber        string `json:"card_number"`
+	CardNumberMasked  string `json:"card_number_masked"`
+	CardLast4         string `json:"card_last4"`
+	PaymentCardNumber string `json:"payment_card_number"`
+}
+
 type ReservationGuestInput struct {
 	GuestId        *string `json:"guest_id"`
 	FirstName      string  `json:"first_name"`
@@ -57,36 +85,46 @@ type CreateReservationRequest struct {
 	OfferCode        *string `json:"offer_code" form:"offer_code"`
 
 	// Primary Contact & Directory Autofill & Address / Identification
-	GuestId          *string `json:"guest_id" form:"guest_id"`
-	SaveGuestProfile *bool   `json:"save_guest_profile" form:"save_guest_profile"`
-	FirstName        string  `json:"first_name" form:"first_name"`
-	LastName         string  `json:"last_name" form:"last_name"`
-	Phone            string  `json:"phone" form:"phone"`
-	PhoneNumber      string  `json:"phone_number" form:"phone_number"`
-	Organization     string  `json:"organization" form:"organization"`
-	City             string  `json:"city" form:"city"`
-	Address          string  `json:"address" form:"address"`
-	StreetAddress    string  `json:"street_address" form:"street_address"`
-	Country          string  `json:"country" form:"country"`
-	PostalCode       string  `json:"postal_code" form:"postal_code"`
-	IdentityTypeId   *string `json:"identity_type_id" form:"identity_type_id"`
-	IdentityNumber   string  `json:"identity_number" form:"identity_number"`
+	GuestId           *string              `json:"guest_id" form:"guest_id"`
+	SaveGuestProfile  *bool                `json:"save_guest_profile" form:"save_guest_profile"`
+	FirstName         string               `json:"first_name" form:"first_name"`
+	LastName          string               `json:"last_name" form:"last_name"`
+	Phone             string               `json:"phone" form:"phone"`
+	PhoneNumber       string               `json:"phone_number" form:"phone_number"`
+	Organization      string               `json:"organization" form:"organization"`
+	Company           string               `json:"company" form:"company"`
+	CompanyName       string               `json:"company_name" form:"company_name"`
+	City              string               `json:"city" form:"city"`
+	Address           string               `json:"address" form:"address"`
+	StreetAddress     string               `json:"street_address" form:"street_address"`
+	Country           string               `json:"country" form:"country"`
+	PostalCode        string               `json:"postal_code" form:"postal_code"`
+	ZipCode           string               `json:"zip_code" form:"zip_code"`
+	Postal            string               `json:"postal" form:"postal"`
+	IdentityTypeId    *string              `json:"identity_type_id" form:"identity_type_id"`
+	IdentityNumber    string               `json:"identity_number" form:"identity_number"`
+	PrimaryContact    *PrimaryContactInput `json:"primary_contact"`
 
 	// Status, Source, Payment Card & Financial Summary
-	Status               string  `json:"status" form:"status"`
-	KeepCurrentRates     *bool   `json:"keep_current_rates" form:"keep_current_rates"`
-	Deposit              int     `json:"deposit" form:"deposit"`
-	TotalReceived        *float64 `json:"total_received" form:"total_received"`
-	DiscountAmount       *float64 `json:"discount_amount" form:"discount_amount"`
-	ExtraPersonTotal     *float64 `json:"extra_person_total" form:"extra_person_total"`
-	CreditCardSurcharge  *float64 `json:"credit_card_surcharge" form:"credit_card_surcharge"`
-	IncludeTax           *bool   `json:"include_tax" form:"include_tax"`
-	TaxRate              *float64 `json:"tax_rate" form:"tax_rate"`
-	TotalRate            *float64 `json:"total_rate" form:"total_rate"`
-	TransactionStatus    string  `json:"transaction_status" form:"transaction_status"`
-	PaymentMethod        string  `json:"payment_method" form:"payment_method"`
-	CardType             string  `json:"card_type" form:"card_type"`
-	CardNumber           string  `json:"card_number" form:"card_number"`
+	Status               string           `json:"status" form:"status"`
+	KeepCurrentRates     *bool            `json:"keep_current_rates" form:"keep_current_rates"`
+	Deposit              int              `json:"deposit" form:"deposit"`
+	TotalReceived        *float64         `json:"total_received" form:"total_received"`
+	DiscountAmount       *float64         `json:"discount_amount" form:"discount_amount"`
+	ExtraPersonTotal     *float64         `json:"extra_person_total" form:"extra_person_total"`
+	CreditCardSurcharge  *float64         `json:"credit_card_surcharge" form:"credit_card_surcharge"`
+	IncludeTax           *bool            `json:"include_tax" form:"include_tax"`
+	TaxRate              *float64         `json:"tax_rate" form:"tax_rate"`
+	TotalRate            *float64         `json:"total_rate" form:"total_rate"`
+	TransactionStatus    string           `json:"transaction_status" form:"transaction_status"`
+	PaymentMethod        string           `json:"payment_method" form:"payment_method"`
+	CardType             string           `json:"card_type" form:"card_type"`
+	PaymentCardType      string           `json:"payment_card_type" form:"payment_card_type"`
+	CardNumber           string           `json:"card_number" form:"card_number"`
+	CardNumberMasked     string           `json:"card_number_masked" form:"card_number_masked"`
+	CardLast4            string           `json:"card_last4" form:"card_last4"`
+	PaymentCardNumber    string           `json:"payment_card_number" form:"payment_card_number"`
+	PaymentCard          *PaymentCardInput `json:"payment_card"`
 	ChannelId            *string `json:"channel_id" form:"channel_id"`
 	BookingSource        string  `json:"booking_source" form:"booking_source"`
 	IsEarlyCheckin       *bool   `json:"is_early_checkin" form:"is_early_checkin"`
@@ -113,13 +151,18 @@ type UpdateReservationRequest struct {
 	Phone                string                  `json:"phone" form:"phone"`
 	PhoneNumber          string                  `json:"phone_number" form:"phone_number"`
 	Organization         string                  `json:"organization" form:"organization"`
+	Company              string                  `json:"company" form:"company"`
+	CompanyName          string                  `json:"company_name" form:"company_name"`
 	City                 string                  `json:"city" form:"city"`
 	Address              string                  `json:"address" form:"address"`
 	StreetAddress        string                  `json:"street_address" form:"street_address"`
 	Country              string                  `json:"country" form:"country"`
 	PostalCode           string                  `json:"postal_code" form:"postal_code"`
+	ZipCode              string                  `json:"zip_code" form:"zip_code"`
+	Postal               string                  `json:"postal" form:"postal"`
 	IdentityTypeId       *string                 `json:"identity_type_id" form:"identity_type_id"`
 	IdentityNumber       string                  `json:"identity_number" form:"identity_number"`
+	PrimaryContact       *PrimaryContactInput    `json:"primary_contact"`
 	CheckInDate          string                  `json:"check_in_date" form:"check_in_date"`
 	CheckOutDate         string                  `json:"check_out_date" form:"check_out_date"`
 	KeepCurrentRates     *bool                   `json:"keep_current_rates" form:"keep_current_rates"`
@@ -127,7 +170,12 @@ type UpdateReservationRequest struct {
 	TransactionStatus    string                  `json:"transaction_status" form:"transaction_status"`
 	PaymentMethod        string                  `json:"payment_method" form:"payment_method"`
 	CardType             string                  `json:"card_type" form:"card_type"`
+	PaymentCardType      string                  `json:"payment_card_type" form:"payment_card_type"`
 	CardNumber           string                  `json:"card_number" form:"card_number"`
+	CardNumberMasked     string                  `json:"card_number_masked" form:"card_number_masked"`
+	CardLast4            string                  `json:"card_last4" form:"card_last4"`
+	PaymentCardNumber    string                  `json:"payment_card_number" form:"payment_card_number"`
+	PaymentCard          *PaymentCardInput       `json:"payment_card"`
 	NumberOfAdult        int                     `json:"number_of_adult" form:"number_of_adult"`
 	NumberOfChildren     *int                    `json:"number_of_children" form:"number_of_children"`
 	NumberOfInfant       *int                    `json:"number_of_infant" form:"number_of_infant"`

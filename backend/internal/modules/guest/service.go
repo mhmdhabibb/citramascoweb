@@ -97,6 +97,21 @@ func (s *guestService) CreateGuest(req *CreateGuestRequest) (*Guest, error) {
 		dob = parsedDob
 	}
 
+	org := req.Organization
+	if org == "" {
+		org = req.Company
+	}
+	if org == "" {
+		org = req.CompanyName
+	}
+	postal := req.PostalCode
+	if postal == "" {
+		postal = req.ZipCode
+	}
+	if postal == "" {
+		postal = req.Postal
+	}
+
 	entity := &Guest{
 		Id:                uuid.New().String(),
 		Title:             req.Title,
@@ -107,12 +122,12 @@ func (s *guestService) CreateGuest(req *CreateGuestRequest) (*Guest, error) {
 		IdentityNumber:    req.IdentityNumber,
 		IdentityImage:     req.IdentityImage,
 		DateOfBirth:       dob,
-		Email:          req.Email,
-		Phone:          req.Phone,
-		Organization:   req.Organization,
-		City:           req.City,
-		Country:        req.Country,
-		PostalCode:     req.PostalCode,
+		Email:             req.Email,
+		Phone:             req.Phone,
+		Organization:      org,
+		City:              req.City,
+		Country:           req.Country,
+		PostalCode:        postal,
 		Nationality:    req.Nationality,
 		Address:        req.Address,
 		GuestType:      req.GuestType,
@@ -175,8 +190,15 @@ func (s *guestService) UpdateGuest(id string, req *UpdateGuestRequest) (*Guest, 
 	if req.Phone != "" {
 		entity.Phone = req.Phone
 	}
-	if req.Organization != "" {
-		entity.Organization = req.Organization
+	org := req.Organization
+	if org == "" {
+		org = req.Company
+	}
+	if org == "" {
+		org = req.CompanyName
+	}
+	if org != "" {
+		entity.Organization = org
 	}
 	if req.City != "" {
 		entity.City = req.City
@@ -184,8 +206,15 @@ func (s *guestService) UpdateGuest(id string, req *UpdateGuestRequest) (*Guest, 
 	if req.Country != "" {
 		entity.Country = req.Country
 	}
-	if req.PostalCode != "" {
-		entity.PostalCode = req.PostalCode
+	postal := req.PostalCode
+	if postal == "" {
+		postal = req.ZipCode
+	}
+	if postal == "" {
+		postal = req.Postal
+	}
+	if postal != "" {
+		entity.PostalCode = postal
 	}
 	if req.Nationality != "" {
 		entity.Nationality = req.Nationality
