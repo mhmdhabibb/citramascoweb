@@ -53,9 +53,12 @@ func (s *roomService) Store(req *dto.CreateRoomRequest) error {
 		Code:          code,
 		Name:          req.Name,
 		Slug:          utils.Slugify(req.Name),
-		CategoryId:    req.CategoryId,
-		Price:         req.Price,
-		Capacity:      req.Capacity,
+		CategoryId:      req.CategoryId,
+		Price:           req.Price,
+		WeekendPrice:    req.WeekendPrice,
+		ExtraPersonRate: req.ExtraPersonRate,
+		RoomRateId:      req.RoomRateId,
+		Capacity:        req.Capacity,
 		ChildCapacity: req.ChildCapacity,
 		Size:          req.Size,
 
@@ -83,6 +86,15 @@ func (s *roomService) Update(id string, req *dto.UpdateRoomRequest) error {
 	room.Slug = utils.Slugify(req.Name)
 	room.CategoryId = req.CategoryId
 	room.Price = req.Price
+	if req.WeekendPrice > 0 {
+		room.WeekendPrice = req.WeekendPrice
+	}
+	if req.ExtraPersonRate >= 0 {
+		room.ExtraPersonRate = req.ExtraPersonRate
+	}
+	if req.RoomRateId != nil {
+		room.RoomRateId = req.RoomRateId
+	}
 	room.Capacity = req.Capacity
 	room.Size = req.Size
 	room.ChildCapacity = req.ChildCapacity

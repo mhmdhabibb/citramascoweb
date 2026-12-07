@@ -1,6 +1,7 @@
 package guest
 
 import (
+	"citramascoweb-backend/internal/dto"
 	"errors"
 	"time"
 
@@ -87,24 +88,46 @@ func (s *guestService) CreateGuest(req *CreateGuestRequest) (*Guest, error) {
 		return nil, errors.New("first_name is required")
 	}
 
+	var dob *dto.CustomDate
+	if req.DateOfBirth != "" {
+		parsedDob, err := dto.ParseCustomDate(req.DateOfBirth)
+		if err != nil {
+			return nil, errors.New("invalid date_of_birth format")
+		}
+		dob = parsedDob
+	}
+
 	entity := &Guest{
-		Id:             uuid.New().String(),
-		Title:          req.Title,
-		FirstName:      req.FirstName,
-		LastName:       req.LastName,
-		IdentityTypeId: req.IdentityTypeId,
-		IdentityNumber: req.IdentityNumber,
-		IdentityImage:  req.IdentityImage,
+		Id:                uuid.New().String(),
+		Title:             req.Title,
+		FirstName:         req.FirstName,
+		LastName:          req.LastName,
+		IdentityTypeId:    req.IdentityTypeId,
+		IdentityTypeOther: req.IdentityTypeOther,
+		IdentityNumber:    req.IdentityNumber,
+		IdentityImage:     req.IdentityImage,
+		DateOfBirth:       dob,
 		Email:          req.Email,
 		Phone:          req.Phone,
+		Organization:   req.Organization,
+		City:           req.City,
+		Country:        req.Country,
+		PostalCode:     req.PostalCode,
 		Nationality:    req.Nationality,
 		Address:        req.Address,
 		GuestType:      req.GuestType,
 		CreatedAt:      time.Now(),
 		UpdatedAt:      time.Now(),
 	}
+	if entity.Country == "" {
+		if entity.Nationality != "" {
+			entity.Country = entity.Nationality
+		} else {
+			entity.Country = "Indonesia"
+		}
+	}
 	if entity.Nationality == "" {
-		entity.Nationality = "Indonesia"
+		entity.Nationality = entity.Country
 	}
 	if entity.GuestType == "" {
 		entity.GuestType = "regular"
@@ -130,17 +153,39 @@ func (s *guestService) UpdateGuest(id string, req *UpdateGuestRequest) (*Guest, 
 	if req.IdentityTypeId != nil {
 		entity.IdentityTypeId = req.IdentityTypeId
 	}
+	if req.IdentityTypeOther != "" {
+		entity.IdentityTypeOther = req.IdentityTypeOther
+	}
 	if req.IdentityNumber != "" {
 		entity.IdentityNumber = req.IdentityNumber
 	}
 	if req.IdentityImage != "" {
 		entity.IdentityImage = req.IdentityImage
 	}
+	if req.DateOfBirth != "" {
+		parsedDob, err := dto.ParseCustomDate(req.DateOfBirth)
+		if err != nil {
+			return nil, errors.New("invalid date_of_birth format")
+		}
+		entity.DateOfBirth = parsedDob
+	}
 	if req.Email != "" {
 		entity.Email = req.Email
 	}
 	if req.Phone != "" {
 		entity.Phone = req.Phone
+	}
+	if req.Organization != "" {
+		entity.Organization = req.Organization
+	}
+	if req.City != "" {
+		entity.City = req.City
+	}
+	if req.Country != "" {
+		entity.Country = req.Country
+	}
+	if req.PostalCode != "" {
+		entity.PostalCode = req.PostalCode
 	}
 	if req.Nationality != "" {
 		entity.Nationality = req.Nationality

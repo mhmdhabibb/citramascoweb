@@ -31,6 +31,8 @@ func InitModule(db *gorm.DB) *Module {
 func (m *Module) ReservationRoutes(router *gin.RouterGroup) {
 	router.GET("/reservations", m.Handler.GetAll)
 	router.GET("/reservations/availability", m.Handler.CheckAvailability)
+	router.GET("/reservations/available-units", m.Handler.GetAvailableUnits)
+	router.POST("/reservations/quote", m.Handler.CalculateQuote)
 	router.GET("/reservation/:id", m.Handler.GetById)
 
 	res := router.Group("/reservation")
@@ -42,6 +44,8 @@ func (m *Module) ReservationRoutes(router *gin.RouterGroup) {
 	res.PATCH("/reject/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.RejectReservation)
 	res.PATCH("/check-in/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.CheckIn)
 	res.PATCH("/check-out/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.CheckOut)
+	res.GET("/:id/check-in-form", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.GetCheckInForm)
+	res.GET("/:id/check-in-form/docx", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.DownloadCheckInDocx)
 
 	// Reservation Logs
 	res.GET("/:id/logs", middlewares.AuthMiddleware(), m.Handler.GetLogs)
@@ -52,4 +56,19 @@ func (m *Module) ReservationRoutes(router *gin.RouterGroup) {
 	res.GET("/:id/items", middlewares.AuthMiddleware(), m.Handler.GetItems)
 	res.POST("/:id/items", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.CreateItem)
 	res.DELETE("/items/:itemId", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.DeleteItem)
+
+	// Reservation Extras
+	res.GET("/:id/extras", middlewares.AuthMiddleware(), m.Handler.GetExtras)
+	res.POST("/:id/extras", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.AddExtra)
+	res.DELETE("/:id/extras/:extraId", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.DeleteExtra)
+
+	// Reservation Guests
+	res.GET("/:id/guests", middlewares.AuthMiddleware(), m.Handler.GetGuests)
+	res.POST("/:id/guests", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.AddGuest)
+	res.DELETE("/guests/:guestRowId", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.DeleteGuest)
+
+	// Reservation Payments
+	res.GET("/:id/payments", middlewares.AuthMiddleware(), m.Handler.GetPayments)
+	res.POST("/:id/payments", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception", "finance"), m.Handler.AddPayment)
+	res.DELETE("/payments/:paymentId", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "finance"), m.Handler.DeletePayment)
 }

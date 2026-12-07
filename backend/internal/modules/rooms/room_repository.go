@@ -37,7 +37,7 @@ func NewRoomRepository(db *gorm.DB) RoomRepositoryInterface {
 func (r *roomRepo) GetAll() ([]Room, error) {
 	var rooms []Room
 
-	err := r.db.Preload("Category").Preload("Type").Find(&rooms).Error
+	err := r.db.Preload("Category").Preload("Type").Preload("RoomRate").Find(&rooms).Error
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func (r *roomRepo) GetAll() ([]Room, error) {
 
 func (r *roomRepo) GetById(id string) (*Room, error) {
 	var room Room
-	err := r.db.Preload("Category").Preload("Type").Where("id = ?", id).First(&room).Error
+	err := r.db.Preload("Category").Preload("Type").Preload("RoomRate").Where("id = ?", id).First(&room).Error
 	if err != nil {
 		return nil, err
 	}
@@ -54,11 +54,11 @@ func (r *roomRepo) GetById(id string) (*Room, error) {
 }
 
 func (r *roomRepo) Create(room *Room) error {
-	return r.db.Omit("Category", "Type").Create(room).Error
+	return r.db.Omit("Category", "Type", "RoomRate").Create(room).Error
 }
 
 func (r *roomRepo) Update(room *Room, id string) error {
-	return r.db.Model(&Room{}).Where("id = ?", id).Omit("Category", "Type").Updates(room).Error
+	return r.db.Model(&Room{}).Where("id = ?", id).Omit("Category", "Type", "RoomRate").Updates(room).Error
 }
 
 func (r *roomRepo) Delete(id string) error {

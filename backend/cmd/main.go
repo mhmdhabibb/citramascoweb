@@ -15,6 +15,7 @@ import (
 	"citramascoweb-backend/internal/modules/monitoring"
 	"citramascoweb-backend/internal/modules/notification"
 	"citramascoweb-backend/internal/modules/offer"
+	"citramascoweb-backend/internal/modules/payment"
 	"citramascoweb-backend/internal/modules/pricing"
 	"citramascoweb-backend/internal/modules/rbac"
 	"citramascoweb-backend/internal/modules/rooms"
@@ -58,7 +59,8 @@ func main() {
 		&guest.IdentityType{}, &guest.Guest{},
 		&channel.Channel{},
 		&offer.Offer{}, &offer.OfferUsage{},
-		&reservation.Reservation{}, &reservation.ReservationItem{}, &reservation.ReservationLog{},
+		&payment.PaymentMethodConfig{}, &payment.Payment{}, &payment.PaymentWebhookLog{},
+		&reservation.Reservation{}, &reservation.ReservationRoom{}, &reservation.ReservationGuest{}, &reservation.ReservationExtra{}, &reservation.ReservationPayment{}, &reservation.ReservationItem{}, &reservation.ReservationLog{},
 		&smartlock.RoomAccessCredential{}, &smartlock.RoomAccessLog{},
 		&sla.SLAPolicy{}, &sla.OperationalTask{}, &sla.StaffSLAPerformanceDaily{},
 		&pricing.CalendarSeason{}, &pricing.DailyRoomRate{}, &pricing.DailyMarketSnapshot{}, &pricing.CompetitorRate{}, &pricing.MarketEvent{}, &pricing.MonthlyKPISummary{},
@@ -74,6 +76,7 @@ func main() {
 	pricing.SeedDefaultSeasons(db)
 	unit.SeedDefaultRoomStatuses(db)
 	types.SeedDefaultBedTypes(db)
+	payment.SeedDefaultPaymentMethods(db)
 
 	corsConfig := cors.Config{
 		AllowOrigins:     []string{"*"},
@@ -117,6 +120,7 @@ func main() {
 	slaModule := sla.NewSLAModule(db)
 	pricingModule := pricing.NewPricingModule(db)
 	auditModule := audit.NewAuditModule(db)
+	paymentModule := payment.NewPaymentModule(db)
 
 	api := app.Group("/api")
 
@@ -144,6 +148,7 @@ func main() {
 	slaModule.RegisterRoutes(api)
 	pricingModule.RegisterRoutes(api)
 	auditModule.RegisterRoutes(api)
+	paymentModule.RegisterRoutes(api)
 
 	// Register monitoring and metrics routes (/metrics, /api/metrics, /api/monitoring/services)
 	monitoringModule.RegisterRoutes(app, api)

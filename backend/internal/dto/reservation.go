@@ -1,44 +1,235 @@
 package dto
 
+type ReservationGuestInput struct {
+	GuestId        *string `json:"guest_id"`
+	FirstName      string  `json:"first_name"`
+	LastName       string  `json:"last_name"`
+	Email          string  `json:"email"`
+	Phone          string  `json:"phone"`
+	IdentityTypeId *string `json:"identity_type_id"`
+	IdentityNumber string  `json:"identity_number"`
+	GuestCategory  string  `json:"guest_category"`
+	IsPrimary      bool    `json:"is_primary"`
+}
+
+type ReservationRoomInput struct {
+	Id                string                  `json:"id"`
+	RoomId            string                  `json:"room_id" binding:"required"`
+	RoomRateId        *string                 `json:"room_rate_id"`
+	RoomUnitId        *string                 `json:"room_unit_id"`
+	RatePlan          string                  `json:"rate_plan"`
+	OfferCode         *string                 `json:"offer_code"`
+	Adults            int                     `json:"adults"`
+	Children          int                     `json:"children"`
+	Infants           int                     `json:"infants"`
+	ExtraPersonCount  *int                    `json:"extra_person_count"`
+	ExtraPersonCharge *float64                `json:"extra_person_charge"`
+	TotalRate         *float64                `json:"total_rate"`
+	Discount          float64                 `json:"discount"`
+	KeepCurrentRate   bool                    `json:"keep_current_rate"`
+	Guests            []ReservationGuestInput `json:"guests"`
+}
+
+type ReservationExtraInput struct {
+	Id                string  `json:"id"`
+	ReservationRoomId *string `json:"reservation_room_id"`
+	Name              string  `json:"name" binding:"required"`
+	Category          string  `json:"category"`
+	Quantity          int     `json:"quantity"`
+	UnitPrice         float64 `json:"unit_price"`
+	Notes             string  `json:"notes"`
+}
+
 type CreateReservationRequest struct {
-	RoomId            string  `json:"room_id" form:"room_id" binding:"required"`
-	FullName          string  `json:"full_name" form:"full_name" binding:"required"`
-	Email             string  `json:"email" form:"email" binding:"required"`
-	CheckInDate       string  `json:"check_in_date" form:"check_in_date" binding:"required"`
-	CheckOutDate      string  `json:"check_out_date" form:"check_out_date" binding:"required"`
-	NumberOfAdult     int     `json:"number_of_adult" form:"number_of_adult" binding:"required"`
-	NumberOfChildren  *int    `json:"number_of_children" form:"number_of_children"`
-	IsOffer           *bool   `json:"is_offer" form:"is_offer"`
-	OfferCode         *string `json:"offer_code" form:"offer_code"`
-	Deposit           int     `json:"deposit" form:"deposit"`
-	TransactionStatus string  `json:"transaction_status" form:"transaction_status"`
+	// Legacy single-room fields (still supported for backward compatibility)
+	RoomId           string  `json:"room_id" form:"room_id"`
+	RoomUnitId       *string `json:"room_unit_id" form:"room_unit_id"`
+	RoomRateId       *string `json:"room_rate_id" form:"room_rate_id"`
+	RatePlan         string  `json:"rate_plan" form:"rate_plan"`
+	FullName         string  `json:"full_name" form:"full_name"`
+	Email            string  `json:"email" form:"email"`
+	CheckInDate      string  `json:"check_in_date" form:"check_in_date" binding:"required"`
+	CheckOutDate     string  `json:"check_out_date" form:"check_out_date" binding:"required"`
+	NumberOfAdult    int     `json:"number_of_adult" form:"number_of_adult"`
+	NumberOfChildren *int    `json:"number_of_children" form:"number_of_children"`
+	NumberOfInfant   *int    `json:"number_of_infant" form:"number_of_infant"`
+	IsOffer          *bool   `json:"is_offer" form:"is_offer"`
+	OfferCode        *string `json:"offer_code" form:"offer_code"`
+
+	// Primary Contact & Directory Autofill & Address / Identification
+	GuestId          *string `json:"guest_id" form:"guest_id"`
+	SaveGuestProfile *bool   `json:"save_guest_profile" form:"save_guest_profile"`
+	FirstName        string  `json:"first_name" form:"first_name"`
+	LastName         string  `json:"last_name" form:"last_name"`
+	Phone            string  `json:"phone" form:"phone"`
+	PhoneNumber      string  `json:"phone_number" form:"phone_number"`
+	Organization     string  `json:"organization" form:"organization"`
+	City             string  `json:"city" form:"city"`
+	Address          string  `json:"address" form:"address"`
+	StreetAddress    string  `json:"street_address" form:"street_address"`
+	Country          string  `json:"country" form:"country"`
+	PostalCode       string  `json:"postal_code" form:"postal_code"`
+	IdentityTypeId   *string `json:"identity_type_id" form:"identity_type_id"`
+	IdentityNumber   string  `json:"identity_number" form:"identity_number"`
+
+	// Status, Source, Payment Card & Financial Summary
+	Status               string  `json:"status" form:"status"`
+	KeepCurrentRates     *bool   `json:"keep_current_rates" form:"keep_current_rates"`
+	Deposit              int     `json:"deposit" form:"deposit"`
+	TotalReceived        *float64 `json:"total_received" form:"total_received"`
+	DiscountAmount       *float64 `json:"discount_amount" form:"discount_amount"`
+	ExtraPersonTotal     *float64 `json:"extra_person_total" form:"extra_person_total"`
+	CreditCardSurcharge  *float64 `json:"credit_card_surcharge" form:"credit_card_surcharge"`
+	IncludeTax           *bool   `json:"include_tax" form:"include_tax"`
+	TaxRate              *float64 `json:"tax_rate" form:"tax_rate"`
+	TotalRate            *float64 `json:"total_rate" form:"total_rate"`
+	TransactionStatus    string  `json:"transaction_status" form:"transaction_status"`
 	PaymentMethod        string  `json:"payment_method" form:"payment_method"`
+	CardType             string  `json:"card_type" form:"card_type"`
+	CardNumber           string  `json:"card_number" form:"card_number"`
 	ChannelId            *string `json:"channel_id" form:"channel_id"`
+	BookingSource        string  `json:"booking_source" form:"booking_source"`
 	IsEarlyCheckin       *bool   `json:"is_early_checkin" form:"is_early_checkin"`
 	EstimatedArrivalTime *string `json:"estimated_arrival_time" form:"estimated_arrival_time"`
+	Notes                string  `json:"notes" form:"notes"`
+
+	// Multi-room, Additional Guests, and Extras
+	Rooms  []ReservationRoomInput  `json:"rooms"`
+	Guests []ReservationGuestInput `json:"guests"`
+	Extras []ReservationExtraInput `json:"extras"`
 }
 
 type UpdateReservationRequest struct {
-	RoomId               string  `json:"room_id" form:"room_id"`
-	UserId               string  `json:"user_id" form:"user_id"`
-	CheckInDate          string  `json:"check_in_date" form:"check_in_date"`
-	CheckOutDate         string  `json:"check_out_date" form:"check_out_date"`
-	Status               string  `json:"status" form:"status"`
-	TransactionStatus    string  `json:"transaction_status" form:"transaction_status"`
-	PaymentMethod        string  `json:"payment_method" form:"payment_method"`
-	NumberOfAdult        int     `json:"number_of_adult" form:"number_of_adult" `
-	NumberOfChildren     *int    `json:"number_of_children" form:"number_of_children"`
-	IsOffer              *bool   `json:"is_offer" form:"is_offer"`
-	OfferCode            *string `json:"offer_code" form:"offer_code"`
-	ChannelId            *string `json:"channel_id" form:"channel_id"`
-	IsEarlyCheckin       *bool   `json:"is_early_checkin" form:"is_early_checkin"`
-	EstimatedArrivalTime *string `json:"estimated_arrival_time" form:"estimated_arrival_time"`
+	RoomId               string                  `json:"room_id" form:"room_id"`
+	RoomUnitId           *string                 `json:"room_unit_id" form:"room_unit_id"`
+	RoomRateId           *string                 `json:"room_rate_id" form:"room_rate_id"`
+	RatePlan             string                  `json:"rate_plan" form:"rate_plan"`
+	UserId               string                  `json:"user_id" form:"user_id"`
+	GuestId              *string                 `json:"guest_id" form:"guest_id"`
+	FirstName            string                  `json:"first_name" form:"first_name"`
+	LastName             string                  `json:"last_name" form:"last_name"`
+	FullName             string                  `json:"full_name" form:"full_name"`
+	Email                string                  `json:"email" form:"email"`
+	Phone                string                  `json:"phone" form:"phone"`
+	PhoneNumber          string                  `json:"phone_number" form:"phone_number"`
+	Organization         string                  `json:"organization" form:"organization"`
+	City                 string                  `json:"city" form:"city"`
+	Address              string                  `json:"address" form:"address"`
+	StreetAddress        string                  `json:"street_address" form:"street_address"`
+	Country              string                  `json:"country" form:"country"`
+	PostalCode           string                  `json:"postal_code" form:"postal_code"`
+	IdentityTypeId       *string                 `json:"identity_type_id" form:"identity_type_id"`
+	IdentityNumber       string                  `json:"identity_number" form:"identity_number"`
+	CheckInDate          string                  `json:"check_in_date" form:"check_in_date"`
+	CheckOutDate         string                  `json:"check_out_date" form:"check_out_date"`
+	KeepCurrentRates     *bool                   `json:"keep_current_rates" form:"keep_current_rates"`
+	Status               string                  `json:"status" form:"status"`
+	TransactionStatus    string                  `json:"transaction_status" form:"transaction_status"`
+	PaymentMethod        string                  `json:"payment_method" form:"payment_method"`
+	CardType             string                  `json:"card_type" form:"card_type"`
+	CardNumber           string                  `json:"card_number" form:"card_number"`
+	NumberOfAdult        int                     `json:"number_of_adult" form:"number_of_adult"`
+	NumberOfChildren     *int                    `json:"number_of_children" form:"number_of_children"`
+	NumberOfInfant       *int                    `json:"number_of_infant" form:"number_of_infant"`
+	IsOffer              *bool                   `json:"is_offer" form:"is_offer"`
+	OfferCode            *string                 `json:"offer_code" form:"offer_code"`
+	Deposit              *int                    `json:"deposit" form:"deposit"`
+	TotalReceived        *float64                `json:"total_received" form:"total_received"`
+	DiscountAmount       *float64                `json:"discount_amount" form:"discount_amount"`
+	ExtraPersonTotal     *float64                `json:"extra_person_total" form:"extra_person_total"`
+	CreditCardSurcharge  *float64                `json:"credit_card_surcharge" form:"credit_card_surcharge"`
+	IncludeTax           *bool                   `json:"include_tax" form:"include_tax"`
+	TaxRate              *float64                `json:"tax_rate" form:"tax_rate"`
+	TotalRate            *float64                `json:"total_rate" form:"total_rate"`
+	ChannelId            *string                 `json:"channel_id" form:"channel_id"`
+	BookingSource        string                  `json:"booking_source" form:"booking_source"`
+	IsEarlyCheckin       *bool                   `json:"is_early_checkin" form:"is_early_checkin"`
+	EstimatedArrivalTime *string                 `json:"estimated_arrival_time" form:"estimated_arrival_time"`
+	Notes                string                  `json:"notes" form:"notes"`
+	Rooms                []ReservationRoomInput  `json:"rooms"`
+	Guests               []ReservationGuestInput `json:"guests"`
+	Extras               []ReservationExtraInput `json:"extras"`
 }
 
 type CheckAvailabilityRequest struct {
 	CheckInDate  string `form:"check_in_date" json:"check_in_date" binding:"required"`
 	CheckOutDate string `form:"check_out_date" json:"check_out_date" binding:"required"`
 	RoomId       string `form:"room_id" json:"room_id"`
+}
+
+type CalculateQuoteRequest struct {
+	CheckInDate         string                  `json:"check_in_date" binding:"required"`
+	CheckOutDate        string                  `json:"check_out_date" binding:"required"`
+	KeepCurrentRates    bool                    `json:"keep_current_rates"`
+	OfferCode           *string                 `json:"offer_code"`
+	DiscountAmount      float64                 `json:"discount_amount"`
+	ExtraPersonTotal    *float64                `json:"extra_person_total"`
+	CreditCardSurcharge float64                 `json:"credit_card_surcharge"`
+	IncludeTax          *bool                   `json:"include_tax"`
+	TaxRate             *float64                `json:"tax_rate"`
+	TotalReceived       float64                 `json:"total_received"`
+	Rooms               []ReservationRoomInput  `json:"rooms"`
+	Extras              []ReservationExtraInput `json:"extras"`
+	// Optional single-room fallback
+	RoomId           string   `json:"room_id"`
+	RoomRateId       *string  `json:"room_rate_id"`
+	Adults           int      `json:"adults"`
+	Children         int      `json:"children"`
+	Infants          int      `json:"infants"`
+	TotalRate        *float64 `json:"total_rate"`
+}
+
+type NightlyRateBreakdown struct {
+	Date      string  `json:"date"`
+	DayOfWeek string  `json:"day_of_week"`
+	IsWeekend bool    `json:"is_weekend"`
+	Rate      float64 `json:"rate"`
+}
+
+type RoomQuoteBreakdown struct {
+	RoomId            string                 `json:"room_id"`
+	RoomName          string                 `json:"room_name"`
+	RoomRateId        *string                `json:"room_rate_id"`
+	RateName          string                 `json:"rate_name"`
+	RatePlan          string                 `json:"rate_plan"`
+	NightlyRate       float64                `json:"nightly_rate"`
+	WeekendRate       float64                `json:"weekend_rate"`
+	WeekendRateActive bool                   `json:"weekend_rate_active"`
+	TotalNight        int                    `json:"total_night"`
+	TotalRate         float64                `json:"total_rate"`
+	Discount          float64                `json:"discount"`
+	ExtraPersonCount  int                    `json:"extra_person_count"`
+	ExtraPersonCharge float64                `json:"extra_person_charge"`
+	AvailableUnits    int                    `json:"available_units"`
+	NightlyBreakdown  []NightlyRateBreakdown `json:"nightly_breakdown"`
+}
+
+type QuoteResponse struct {
+	CheckInDate         string                 `json:"check_in_date"`
+	CheckOutDate        string                 `json:"check_out_date"`
+	TotalNight          int                    `json:"total_night"`
+	WeekendRateActive   bool                   `json:"weekend_rate_active"`
+	Rooms               []RoomQuoteBreakdown   `json:"rooms"`
+	RoomTotal           float64                `json:"room_total"`
+	ExtraPersonTotal    float64                `json:"extra_person_total"`
+	ExtrasTotal         float64                `json:"extras_total"`
+	DiscountTotal       float64                `json:"discount_total"`
+	CreditCardSurcharge float64                `json:"credit_card_surcharge"`
+	IncludeTax          bool                   `json:"include_tax"`
+	TaxRate             float64                `json:"tax_rate"`
+	TaxAmount           float64                `json:"tax_amount"`
+	GrandTotal          float64                `json:"grand_total"`
+	TotalReceived       float64                `json:"total_received"`
+	BalanceDue          float64                `json:"balance_due"`
+}
+
+type CreateReservationPaymentRequest struct {
+	Amount           float64 `json:"amount" binding:"required"`
+	PaymentMethod    string  `json:"payment_method"`
+	CardType         string  `json:"card_type"`
+	CardNumber       string  `json:"card_number"`
+	ReferenceNumber  string  `json:"reference_number"`
+	Notes            string  `json:"notes"`
 }
 
 type CreateReservationLogRequest struct {
@@ -56,3 +247,111 @@ type CreateReservationItemRequest struct {
 	RateApplied   float64 `json:"rate_applied" binding:"required"`
 }
 
+// CheckInRequest maps all fields from the CM LIVING Formulir Check-In Tamu (Guest Registration Form)
+type CheckInRequest struct {
+	// Section A: Guest Information
+	Title             string  `json:"title"` // Mr., Mrs., Ms., Other
+	FullName          string  `json:"full_name"`
+	FirstName         string  `json:"first_name"`
+	LastName          string  `json:"last_name"`
+	IdentityTypeId    *string `json:"identity_type_id"`
+	IdentityTypeName  string  `json:"identity_type_name"` // KTP, Paspor, SIM, Lainnya
+	IdentityTypeOther string  `json:"identity_type_other"`
+	IdentityNumber    string  `json:"identity_number"`
+	Nationality       string  `json:"nationality"`
+	DateOfBirth       string  `json:"date_of_birth"`
+	Address           string  `json:"address"`
+	City              string  `json:"city"`
+	Country           string  `json:"country"`
+	Phone             string  `json:"phone"`
+	Email             string  `json:"email"`
+	Organization      string  `json:"organization"`
+	PurposeOfStay     string  `json:"purpose_of_stay"` // Bisnis, Liburan, Lainnya
+
+	// Section B: Reservation Details
+	RoomUnitId            *string `json:"room_unit_id"`
+	EstimatedCheckoutTime *string `json:"estimated_checkout_time"`
+	NumberOfAdult         *int    `json:"number_of_adult"`
+	NumberOfChildren      *int    `json:"number_of_children"`
+	BookedBy              string  `json:"booked_by"`
+	BookingSource         string  `json:"booking_source"` // Traveloka, Website, Agoda, Corporate, Agent
+
+	// Section D: Payment & Deposit
+	PaymentMethod     string   `json:"payment_method"` // Tunai, Kartu, Transfer, Virtual account
+	TransactionStatus string   `json:"transaction_status"` // paid (Lunas), down_payment (Deposit), billed_to_company
+	Amount            *float64 `json:"amount"`
+	Deposit           *int     `json:"deposit"`
+	CardLast4         string   `json:"card_last4"`
+
+	// Section E: Guest Requests & Preferences
+	RoomPreferences []string `json:"room_preferences"` // Connecting room, High floor, Twin bed, Queen bed
+	SpecialRequests string   `json:"special_requests"`
+
+	// Section F: Acknowledgement & Signatures
+	TermsAccepted   *bool  `json:"terms_accepted"`
+	NoSmokingAgreed *bool  `json:"no_smoking_agreed"`
+	GuestSignature  string `json:"guest_signature"`
+	SignedAt        string `json:"signed_at"`
+	FrontDeskName   string `json:"front_desk_name"`
+}
+
+type CheckOutRequest struct {
+	CheckedOutBy string `json:"checked_out_by"`
+	Notes        string `json:"notes"`
+}
+
+type CheckInRegistrationForm struct {
+	// Header
+	ReservationId   string `json:"reservation_id"`
+	ReservationCode string `json:"reservation_code"`
+	Status          string `json:"status"`
+
+	// Section A: Guest Information
+	Title             string  `json:"title"`
+	FullName          string  `json:"full_name"`
+	IdentityTypeId    *string `json:"identity_type_id"`
+	IdentityTypeName  string  `json:"identity_type_name"`
+	IdentityTypeOther string  `json:"identity_type_other"`
+	IdentityNumber    string  `json:"identity_number"`
+	Nationality       string  `json:"nationality"`
+	DateOfBirth       string  `json:"date_of_birth"`
+	Address           string  `json:"address"`
+	City              string  `json:"city"`
+	Country           string  `json:"country"`
+	Phone             string  `json:"phone"`
+	Email             string  `json:"email"`
+	Organization      string  `json:"organization"`
+	PurposeOfStay     string  `json:"purpose_of_stay"`
+
+	// Section B: Reservation Details
+	CheckInDateTime       string `json:"checkin_datetime"`
+	CheckOutDate          string `json:"checkout_date"`
+	EstimatedCheckoutTime string `json:"estimated_checkout_time"`
+	RoomType              string `json:"room_type"`
+	RoomNumber            string `json:"room_number"`
+	Adults                int    `json:"adults"`
+	Children              int    `json:"children"`
+	Nights                int    `json:"nights"`
+	BookedBy              string `json:"booked_by"`
+	BookingSource         string `json:"booking_source"`
+
+	// Section D: Payment & Deposit
+	PaymentMethod     string  `json:"payment_method"`
+	PaymentStatus     string  `json:"payment_status"`
+	Amount            float64 `json:"amount"`
+	Deposit           int     `json:"deposit"`
+	BalanceDue        float64 `json:"balance_due"`
+	CardLast4         string  `json:"card_last4"`
+
+	// Section E: Guest Requests
+	RoomPreferences []string `json:"room_preferences"`
+	SpecialRequests string   `json:"special_requests"`
+
+	// Section F: Acknowledgement & Signatures
+	TermsAccepted   bool   `json:"terms_accepted"`
+	NoSmokingAgreed bool   `json:"no_smoking_agreed"`
+	GuestSignature  string `json:"guest_signature"`
+	SignedAt        string `json:"signed_at"`
+	FrontDeskName   string `json:"front_desk_name"`
+	CheckedOutBy    string `json:"checked_out_by"`
+}

@@ -45,12 +45,12 @@ func (h *reservationHandler) Store(c *gin.Context) {
 	}
 
 	userId := c.GetString("user_id")
-	err = h.reservationService.Store(&req, userId)
+	created, err := h.reservationService.Store(&req, userId)
 	if err != nil {
 		c.JSON(400, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"success": true, "message": "Reservation created successfully!"})
+	c.JSON(200, gin.H{"success": true, "message": "Reservation created successfully!", "data": created})
 }
 
 func (h *reservationHandler) Update(c *gin.Context) {
@@ -62,12 +62,12 @@ func (h *reservationHandler) Update(c *gin.Context) {
 		return
 	}
 
-	err = h.reservationService.Update(id, &req)
+	updated, err := h.reservationService.Update(id, &req)
 	if err != nil {
 		c.JSON(400, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"success": true, "message": "Reservation updated successfully!"})
+	c.JSON(200, gin.H{"success": true, "message": "Reservation updated successfully!", "data": updated})
 }
 
 func (h *reservationHandler) Delete(c *gin.Context) {
@@ -147,7 +147,27 @@ func (h *reservationHandler) CheckAvailability(c *gin.Context) {
 
 func (h *reservationHandler) CheckIn(c *gin.Context) {
 	id := c.Param("id")
-	userId := c.GetString("user_id") // Asumsi context dari JWT middleware
+	userId := c.GetString("user_id")
+
+	if c.Request.ContentLength > 0 {
+		var req dto.CheckInRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error(), "message": err.Error()})
+			return
+		}
+		updated, err := h.reservationService.CheckInWithForm(id, userId, &req)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error(), "message": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"message": "Check-in successful, room status changed to Occupied",
+			"data":    updated,
+		})
+		return
+	}
+
 	if err := h.reservationService.CheckIn(id, userId); err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -157,12 +177,42 @@ func (h *reservationHandler) CheckIn(c *gin.Context) {
 
 func (h *reservationHandler) CheckOut(c *gin.Context) {
 	id := c.Param("id")
-	userId := c.GetString("user_id") // Asumsi context dari JWT middleware
-	if err := h.reservationService.CheckOut(id, userId); err != nil {
+	userId := c.GetString("user_id")
+	var req *dto.CheckOutRequest
+	if c.Request.ContentLength > 0 {
+		var body dto.CheckOutRequest
+		if err := c.ShouldBindJSON(&body); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+			return
+		}
+		req = &body
+	}
+	if err := h.reservationService.CheckOutWithDetails(id, userId, req); err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(200, gin.H{"message": "Check-out successful, room status back to Available"})
+}
+
+func (h *reservationHandler) GetCheckInForm(c *gin.Context) {
+	id := c.Param("id")
+	form, err := h.reservationService.GetCheckInForm(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": form})
+}
+
+func (h *reservationHandler) DownloadCheckInDocx(c *gin.Context) {
+	id := c.Param("id")
+	docxBytes, filename, err := h.reservationService.GenerateCheckInDocx(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.Header("Content-Disposition", "attachment; filename=\""+filename+"\"")
+	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docxBytes)
 }
 
 // ---------------------------------------------------------------------------
@@ -259,5 +309,159 @@ func (h *reservationHandler) DeleteItem(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Reservation item deleted successfully"})
+}
+
+// ---------------------------------------------------------------------------
+// Quote, Available Units, Extras, Guests & Payments Handlers
+// ---------------------------------------------------------------------------
+
+func (h *reservationHandler) CalculateQuote(c *gin.Context) {
+	var req dto.CalculateQuoteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+
+	quote, err := h.reservationService.CalculateQuote(&req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": quote})
+}
+
+func (h *reservationHandler) GetAvailableUnits(c *gin.Context) {
+	var req dto.CheckAvailabilityRequest
+	if err := c.ShouldBindQuery(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Invalid query parameters. Provide check_in_date and check_out_date."})
+		return
+	}
+
+	excludeId := c.Query("exclude_reservation_id")
+	units, err := h.reservationService.GetAvailableUnits(&req, excludeId)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"available_count": len(units),
+			"units":           units,
+		},
+	})
+}
+
+func (h *reservationHandler) GetExtras(c *gin.Context) {
+	reservationId := c.Param("id")
+	extras, err := h.reservationService.GetExtras(reservationId)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": extras})
+}
+
+func (h *reservationHandler) AddExtra(c *gin.Context) {
+	reservationId := c.Param("id")
+	var req dto.ReservationExtraInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+
+	extra, err := h.reservationService.AddExtra(reservationId, &req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Reservation extra added successfully", "data": extra})
+}
+
+func (h *reservationHandler) DeleteExtra(c *gin.Context) {
+	reservationId := c.Param("id")
+	extraId := c.Param("extraId")
+	if err := h.reservationService.DeleteExtra(reservationId, extraId); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Reservation extra deleted successfully"})
+}
+
+func (h *reservationHandler) GetGuests(c *gin.Context) {
+	reservationId := c.Param("id")
+	guests, err := h.reservationService.GetGuests(reservationId)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": guests})
+}
+
+func (h *reservationHandler) AddGuest(c *gin.Context) {
+	reservationId := c.Param("id")
+	var req dto.ReservationGuestInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+
+	var roomRowId *string
+	if rId := c.Query("reservation_room_id"); rId != "" {
+		roomRowId = &rId
+	}
+
+	g, err := h.reservationService.AddGuest(reservationId, &req, roomRowId)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Guest added to reservation", "data": g})
+}
+
+func (h *reservationHandler) DeleteGuest(c *gin.Context) {
+	guestRowId := c.Param("guestRowId")
+	if err := h.reservationService.DeleteGuest(guestRowId); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Guest removed from reservation"})
+}
+
+func (h *reservationHandler) GetPayments(c *gin.Context) {
+	reservationId := c.Param("id")
+	payments, err := h.reservationService.GetPayments(reservationId)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": payments})
+}
+
+func (h *reservationHandler) AddPayment(c *gin.Context) {
+	reservationId := c.Param("id")
+	var req dto.CreateReservationPaymentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+
+	userId := c.GetString("user_id")
+	p, err := h.reservationService.AddPayment(reservationId, &req, userId)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Payment recorded successfully", "data": p})
+}
+
+func (h *reservationHandler) DeletePayment(c *gin.Context) {
+	paymentId := c.Param("paymentId")
+	if err := h.reservationService.DeletePayment(paymentId); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Payment removed successfully"})
 }
 

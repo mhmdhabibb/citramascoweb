@@ -2,6 +2,7 @@ package rooms
 
 import (
 	"citramascoweb-backend/internal/modules/rooms/category"
+	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/types"
 	"time"
 
@@ -33,7 +34,11 @@ type Room struct {
 	CategoryId         string                 `gorm:"type:varchar(191)" json:"category_id"`
 	Category           category.Category      `gorm:"foreignKey:CategoryId;references:Id" json:"category"`
 	Price              int                    `json:"price"`
+	WeekendPrice       int                    `gorm:"default:0" json:"weekend_price"`
+	ExtraPersonRate    int                    `gorm:"default:0" json:"extra_person_rate"`
 	BaseRate           float64                `gorm:"type:decimal(12,2);default:0" json:"base_rate"`
+	RoomRateId         *string                `gorm:"type:varchar(191);index" json:"room_rate_id"`
+	RoomRate           *rate.RoomRate         `gorm:"foreignKey:RoomRateId;references:Id" json:"room_rate,omitempty"`
 	Capacity           int                    `json:"capacity"` // adult
 	AdultCapacity      int                    `gorm:"default:2" json:"adult_capacity"`
 	ChildCapacity      *int                   `gorm:"default:0" json:"child_capacity"` // child ( 0 - 17 years old )

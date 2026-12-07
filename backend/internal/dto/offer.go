@@ -86,13 +86,21 @@ func ParseCustomDate(s string) (*CustomDate, error) {
 		// Try YYYY-MM-DD (e.g. 2026-06-20)
 		t, err = time.Parse("2006-01-02", s)
 		if err != nil {
-			// Try RFC3339
-			t, err = time.Parse(time.RFC3339, s)
+			// Try MM/DD/YYYY (e.g. 12/06/2026)
+			t, err = time.Parse("01/02/2006", s)
 			if err != nil {
-				// Try D-M-YYYY (e.g. 2-1-2006)
-				t, err = time.Parse("2-1-2006", s)
+				// Try YYYY/MM/DD
+				t, err = time.Parse("2006/01/02", s)
 				if err != nil {
-					return nil, err
+					// Try RFC3339
+					t, err = time.Parse(time.RFC3339, s)
+					if err != nil {
+						// Try D-M-YYYY (e.g. 2-1-2006)
+						t, err = time.Parse("2-1-2006", s)
+						if err != nil {
+							return nil, err
+						}
+					}
 				}
 			}
 		}

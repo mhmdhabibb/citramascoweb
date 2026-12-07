@@ -1,7 +1,11 @@
 package reservation
 
 import (
+	"citramascoweb-backend/internal/modules/guest"
+	"citramascoweb-backend/internal/modules/pricing"
 	"citramascoweb-backend/internal/modules/rooms"
+	"citramascoweb-backend/internal/modules/rooms/rate"
+	"citramascoweb-backend/internal/modules/rooms/unit"
 	"time"
 
 	"gorm.io/gorm"
@@ -12,14 +16,43 @@ type ReservationRepositoryInterface interface {
 	GetById(id string) (*Reservation, error)
 	Create(reservation *Reservation) error
 	Update(reservation *Reservation, id string) error
+	ReplaceRooms(reservationId string, rooms []ReservationRoom) error
+	ReplaceGuests(reservationId string, guests []ReservationGuest) error
+	ReplaceExtras(reservationId string, extras []ReservationExtra) error
 	Delete(id string) error
 	GetByStatus(status string) ([]Reservation, error)
 	ApproveReservation(id string) error
 	CancelReservation(id string) error
 	RejectReservation(id string) error
 	CheckAvailability(checkInDate time.Time, checkOutDate time.Time) ([]rooms.Room, error)
+	GetAvailableRoomUnits(roomId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) ([]unit.RoomUnit, error)
+	IsRoomUnitAvailable(roomUnitId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) (bool, error)
 	CheckIn(id string, roomId string, userId string) error
 	CheckOut(id string, roomId string, userId string) error
+
+	// Lookup helpers for quoting & guest autofill
+	GetRoomRateById(id string) (*rate.RoomRate, error)
+	GetDailyRatesByRoomAndRange(roomTypeId string, startDate, endDate time.Time) ([]pricing.DailyRoomRate, error)
+	GetGuestById(id string) (*guest.Guest, error)
+	FindGuestByEmailOrPhone(email, phone string) (*guest.Guest, error)
+	CreateGuestProfile(g *guest.Guest) error
+	UpdateGuestProfile(g *guest.Guest) error
+
+	// Extras
+	GetExtrasByReservationId(reservationId string) ([]ReservationExtra, error)
+	CreateExtra(extra *ReservationExtra) error
+	DeleteExtra(id string) error
+
+	// Guests
+	GetGuestsByReservationId(reservationId string) ([]ReservationGuest, error)
+	CreateReservationGuest(g *ReservationGuest) error
+	DeleteReservationGuest(id string) error
+
+	// Payments
+	GetPaymentsByReservationId(reservationId string) ([]ReservationPayment, error)
+	GetPaymentById(id string) (*ReservationPayment, error)
+	CreatePayment(payment *ReservationPayment) error
+	DeletePayment(id string) error
 
 	// Logs & Items
 	GetLogsByReservationId(reservationId string) ([]ReservationLog, error)
@@ -38,11 +71,34 @@ func NewReservationRepository(db *gorm.DB) ReservationRepositoryInterface {
 	return &reservationRepo{db: db}
 }
 
+func (r *reservationRepo) basePreloads(q *gorm.DB) *gorm.DB {
+	return q.
+		Preload("Room").
+		Preload("Room.RoomRate").
+		Preload("RoomUnit").
+		Preload("RoomUnit.Floor").
+		Preload("Channel").
+		Preload("Guest").
+		Preload("IdentityType").
+		Preload("Rooms").
+		Preload("Rooms.Room").
+		Preload("Rooms.RoomRate").
+		Preload("Rooms.RoomUnit").
+		Preload("Rooms.RoomUnit.Floor").
+		Preload("Rooms.Guests").
+		Preload("Guests").
+		Preload("Extras").
+		Preload("Payments", func(db *gorm.DB) *gorm.DB {
+			return db.Order("paid_at desc")
+		}).
+		Preload("Logs", func(db *gorm.DB) *gorm.DB {
+			return db.Order("timestamp asc")
+		})
+}
+
 func (r *reservationRepo) GetAll() ([]Reservation, error) {
 	reservations := make([]Reservation, 0)
-	err := r.db.Preload("Room").Preload("RoomUnit").Preload("RoomUnit.Floor").Preload("Channel").Preload("Logs", func(db *gorm.DB) *gorm.DB {
-		return db.Order("timestamp asc")
-	}).Find(&reservations).Error
+	err := r.basePreloads(r.db).Order("created_at desc").Find(&reservations).Error
 	if err != nil {
 		return nil, err
 	}
@@ -51,9 +107,7 @@ func (r *reservationRepo) GetAll() ([]Reservation, error) {
 
 func (r *reservationRepo) GetById(id string) (*Reservation, error) {
 	var reservation Reservation
-	err := r.db.Preload("Room").Preload("RoomUnit").Preload("RoomUnit.Floor").Preload("Channel").Preload("Logs", func(db *gorm.DB) *gorm.DB {
-		return db.Order("timestamp asc")
-	}).Where("id = ?", id).First(&reservation).Error
+	err := r.basePreloads(r.db).Where("id = ?", id).First(&reservation).Error
 	if err != nil {
 		return nil, err
 	}
@@ -61,11 +115,129 @@ func (r *reservationRepo) GetById(id string) (*Reservation, error) {
 }
 
 func (r *reservationRepo) Create(reservation *Reservation) error {
-	return r.db.Create(reservation).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit(
+			"Room", "RoomUnit", "Channel", "Guest", "IdentityType",
+			"Rooms", "Guests", "Extras", "Payments", "Items", "Logs",
+		).Create(reservation).Error; err != nil {
+			return err
+		}
+
+		for i := range reservation.Rooms {
+			rm := reservation.Rooms[i]
+			rm.ReservationId = reservation.Id
+			if err := tx.Omit("Room", "RoomRate", "RoomUnit", "Guests").Create(&rm).Error; err != nil {
+				return err
+			}
+			for j := range rm.Guests {
+				g := rm.Guests[j]
+				g.ReservationId = reservation.Id
+				roomRowId := rm.Id
+				g.ReservationRoomId = &roomRowId
+				if err := tx.Create(&g).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		for i := range reservation.Guests {
+			g := reservation.Guests[i]
+			g.ReservationId = reservation.Id
+			if err := tx.Create(&g).Error; err != nil {
+				return err
+			}
+		}
+
+		for i := range reservation.Extras {
+			ex := reservation.Extras[i]
+			ex.ReservationId = reservation.Id
+			if err := tx.Create(&ex).Error; err != nil {
+				return err
+			}
+		}
+
+		for i := range reservation.Payments {
+			p := reservation.Payments[i]
+			p.ReservationId = reservation.Id
+			if err := tx.Create(&p).Error; err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
 }
 
 func (r *reservationRepo) Update(reservation *Reservation, id string) error {
-	return r.db.Model(&Reservation{}).Where("id = ?", id).Updates(reservation).Error
+	return r.db.Model(&Reservation{}).
+		Where("id = ?", id).
+		Select("*").
+		Omit(
+			"Id", "CreatedAt", "DeletedAt",
+			"Room", "RoomUnit", "Channel", "Guest", "IdentityType",
+			"Rooms", "Guests", "Extras", "Payments", "Items", "Logs",
+		).
+		Updates(reservation).Error
+}
+
+func (r *reservationRepo) ReplaceRooms(reservationId string, rooms []ReservationRoom) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("reservation_id = ? AND reservation_room_id IS NOT NULL", reservationId).Delete(&ReservationGuest{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("reservation_id = ?", reservationId).Delete(&ReservationRoom{}).Error; err != nil {
+			return err
+		}
+		for i := range rooms {
+			rm := rooms[i]
+			rm.ReservationId = reservationId
+			if err := tx.Omit("Room", "RoomRate", "RoomUnit", "Guests").Create(&rm).Error; err != nil {
+				return err
+			}
+			for j := range rm.Guests {
+				g := rm.Guests[j]
+				g.ReservationId = reservationId
+				roomRowId := rm.Id
+				g.ReservationRoomId = &roomRowId
+				if err := tx.Create(&g).Error; err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func (r *reservationRepo) ReplaceGuests(reservationId string, guests []ReservationGuest) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("reservation_id = ? AND reservation_room_id IS NULL", reservationId).Delete(&ReservationGuest{}).Error; err != nil {
+			return err
+		}
+		for i := range guests {
+			g := guests[i]
+			g.ReservationId = reservationId
+			if err := tx.Create(&g).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r *reservationRepo) ReplaceExtras(reservationId string, extras []ReservationExtra) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("reservation_id = ?", reservationId).Delete(&ReservationExtra{}).Error; err != nil {
+			return err
+		}
+		for i := range extras {
+			ex := extras[i]
+			ex.ReservationId = reservationId
+			if err := tx.Create(&ex).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (r *reservationRepo) Delete(id string) error {
@@ -74,19 +246,26 @@ func (r *reservationRepo) Delete(id string) error {
 
 func (r *reservationRepo) GetByStatus(status string) ([]Reservation, error) {
 	var reservations []Reservation
-	err := r.db.Preload("Room").Preload("RoomUnit").Preload("RoomUnit.Floor").Preload("Channel").Preload("Logs", func(db *gorm.DB) *gorm.DB {
-		return db.Order("timestamp asc")
-	}).Where("status = ?", status).Find(&reservations).Error
+	err := r.basePreloads(r.db).Where("status = ?", status).Find(&reservations).Error
 	if err != nil {
 		return nil, err
 	}
 	return reservations, nil
 }
 
+func activeBlockingStatuses() []ReservationStatus {
+	return []ReservationStatus{
+		ReservationStatusPending,
+		ReservationStatusConfirmed,
+		ReservationStatusApproved,
+		ReservationStatusCheckedIn,
+	}
+}
+
 func (r *reservationRepo) ApproveReservation(id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var currentRes Reservation
-		if err := tx.Where("id = ?", id).First(&currentRes).Error; err != nil {
+		if err := tx.Preload("Rooms").Where("id = ?", id).First(&currentRes).Error; err != nil {
 			return err
 		}
 
@@ -116,21 +295,39 @@ func (r *reservationRepo) ApproveReservation(id string) error {
 			updateData["room_unit_id"] = *assignedUnitId
 		}
 
-		return tx.Model(&Reservation{}).Where("id = ?", id).Updates(updateData).Error
+		if err := tx.Model(&Reservation{}).Where("id = ?", id).Updates(updateData).Error; err != nil {
+			return err
+		}
+
+		// Sync first reservation_room unit if present
+		if assignedUnitId != nil && *assignedUnitId != "" && len(currentRes.Rooms) > 0 && (currentRes.Rooms[0].RoomUnitId == nil || *currentRes.Rooms[0].RoomUnitId == "") {
+			tx.Model(&ReservationRoom{}).Where("id = ?", currentRes.Rooms[0].Id).Update("room_unit_id", *assignedUnitId)
+		}
+
+		return nil
 	})
+}
+
+func (r *reservationRepo) releaseAssignedUnits(tx *gorm.DB, currentRes *Reservation) {
+	if currentRes.RoomUnitId != nil && *currentRes.RoomUnitId != "" {
+		tx.Table("room_units").Where("id = ?", *currentRes.RoomUnitId).Update("status", "available")
+	}
+	for _, rm := range currentRes.Rooms {
+		if rm.RoomUnitId != nil && *rm.RoomUnitId != "" {
+			tx.Table("room_units").Where("id = ?", *rm.RoomUnitId).Update("status", "available")
+		}
+	}
 }
 
 func (r *reservationRepo) CancelReservation(id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var currentRes Reservation
-		if err := tx.Where("id = ?", id).First(&currentRes).Error; err == nil {
-			// Jika ada unit kamar fisik yang sudah ter-assign, kembalikan statusnya menjadi available
-			if currentRes.RoomUnitId != nil && *currentRes.RoomUnitId != "" {
-				tx.Table("room_units").Where("id = ?", *currentRes.RoomUnitId).Update("status", "available")
-			}
+		if err := tx.Preload("Rooms").Where("id = ?", id).First(&currentRes).Error; err == nil {
+			r.releaseAssignedUnits(tx, &currentRes)
 		}
 
-		// Lepaskan room_unit_id dan ubah status reservasi menjadi cancel
+		tx.Model(&ReservationRoom{}).Where("reservation_id = ?", id).Update("room_unit_id", nil)
+
 		return tx.Model(&Reservation{}).Where("id = ?", id).Updates(map[string]interface{}{
 			"status":       ReservationStatusCancel,
 			"room_unit_id": nil,
@@ -141,14 +338,12 @@ func (r *reservationRepo) CancelReservation(id string) error {
 func (r *reservationRepo) RejectReservation(id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var currentRes Reservation
-		if err := tx.Where("id = ?", id).First(&currentRes).Error; err == nil {
-			// Jika ada unit kamar fisik yang sudah ter-assign, kembalikan statusnya menjadi available
-			if currentRes.RoomUnitId != nil && *currentRes.RoomUnitId != "" {
-				tx.Table("room_units").Where("id = ?", *currentRes.RoomUnitId).Update("status", "available")
-			}
+		if err := tx.Preload("Rooms").Where("id = ?", id).First(&currentRes).Error; err == nil {
+			r.releaseAssignedUnits(tx, &currentRes)
 		}
 
-		// Lepaskan room_unit_id dan ubah status reservasi menjadi rejected
+		tx.Model(&ReservationRoom{}).Where("reservation_id = ?", id).Update("room_unit_id", nil)
+
 		return tx.Model(&Reservation{}).Where("id = ?", id).Updates(map[string]interface{}{
 			"status":       ReservationStatusRejected,
 			"room_unit_id": nil,
@@ -157,28 +352,161 @@ func (r *reservationRepo) RejectReservation(id string) error {
 }
 
 func (r *reservationRepo) CheckAvailability(checkInDate time.Time, checkOutDate time.Time) ([]rooms.Room, error) {
-	var availableRooms []rooms.Room
+	var allRooms []rooms.Room
+	if err := r.db.Preload("Category").Preload("Type").Preload("RoomRate").
+		Where("LOWER(status) != ?", "maintenance").
+		Find(&allRooms).Error; err != nil {
+		return nil, err
+	}
 
-	// Subquery to find room IDs that have overlapping reservations in "pending", "approved", or "checked-in" status
-	subQuery := r.db.Model(&Reservation{}).
-		Select("room_id").
-		Where("room_id IS NOT NULL AND room_id != ''").
-		Where("checkin_date < ? AND checkout_date > ? AND status IN ?",
-			checkOutDate,
-			checkInDate,
-			[]ReservationStatus{ReservationStatusPending, ReservationStatusApproved, ReservationStatusCheckedIn},
-		)
+	// Count active room units per room_id
+	type countRow struct {
+		RoomId string
+		Cnt    int64
+	}
+	var unitCounts []countRow
+	r.db.Table("room_units").
+		Select("room_id, COUNT(*) as cnt").
+		Where("deleted_at IS NULL AND is_active = ? AND LOWER(status) NOT IN ?", true, []string{"maintenance", "ooo", "oos"}).
+		Group("room_id").
+		Scan(&unitCounts)
 
-	// Fetch all rooms that are not in the subquery result
-	err := r.db.Preload("Category").Preload("Type").
-		Where("id NOT IN (?)", subQuery).
-		Where("LOWER(status) != ?", "maintenance"). // Pengunci utama agar kamar rusak tidak bisa di-reservasi
-		Find(&availableRooms).Error
+	unitCountMap := make(map[string]int64)
+	for _, row := range unitCounts {
+		unitCountMap[row.RoomId] = row.Cnt
+	}
 
+	// Count overlapping bookings per room_id (combining reservation_rooms and legacy reservations without reservation_rooms)
+	var rrCounts []countRow
+	r.db.Table("reservation_rooms").
+		Select("reservation_rooms.room_id, COUNT(*) as cnt").
+		Joins("JOIN reservations ON reservations.id = reservation_rooms.reservation_id").
+		Where("reservations.deleted_at IS NULL").
+		Where("reservations.checkin_date < ? AND reservations.checkout_date > ? AND reservations.status IN ?",
+			checkOutDate, checkInDate, activeBlockingStatuses()).
+		Group("reservation_rooms.room_id").
+		Scan(&rrCounts)
+
+	bookedMap := make(map[string]int64)
+	for _, row := range rrCounts {
+		bookedMap[row.RoomId] += row.Cnt
+	}
+
+	var legacyCounts []countRow
+	r.db.Table("reservations").
+		Select("reservations.room_id, COUNT(*) as cnt").
+		Where("reservations.deleted_at IS NULL AND reservations.room_id IS NOT NULL AND reservations.room_id != ''").
+		Where("NOT EXISTS (SELECT 1 FROM reservation_rooms rr WHERE rr.reservation_id = reservations.id)").
+		Where("reservations.checkin_date < ? AND reservations.checkout_date > ? AND reservations.status IN ?",
+			checkOutDate, checkInDate, activeBlockingStatuses()).
+		Group("reservations.room_id").
+		Scan(&legacyCounts)
+
+	for _, row := range legacyCounts {
+		bookedMap[row.RoomId] += row.Cnt
+	}
+
+	availableRooms := make([]rooms.Room, 0)
+	for _, rm := range allRooms {
+		totalUnits := unitCountMap[rm.Id]
+		booked := bookedMap[rm.Id]
+		if totalUnits > 0 {
+			if booked < totalUnits {
+				availableRooms = append(availableRooms, rm)
+			}
+		} else {
+			// Legacy single-room mode when no physical units are configured
+			if booked == 0 {
+				availableRooms = append(availableRooms, rm)
+			}
+		}
+	}
+
+	return availableRooms, nil
+}
+
+func (r *reservationRepo) getBookedUnitIds(checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) (map[string]bool, error) {
+	booked := make(map[string]bool)
+
+	var legacyIds []string
+	q1 := r.db.Table("reservations").
+		Select("room_unit_id").
+		Where("deleted_at IS NULL AND room_unit_id IS NOT NULL AND room_unit_id != ''").
+		Where("checkin_date < ? AND checkout_date > ? AND status IN ?", checkOutDate, checkInDate, activeBlockingStatuses())
+	if excludeReservationId != "" {
+		q1 = q1.Where("id != ?", excludeReservationId)
+	}
+	if err := q1.Pluck("room_unit_id", &legacyIds).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range legacyIds {
+		booked[id] = true
+	}
+
+	var rrIds []string
+	q2 := r.db.Table("reservation_rooms").
+		Select("reservation_rooms.room_unit_id").
+		Joins("JOIN reservations ON reservations.id = reservation_rooms.reservation_id").
+		Where("reservations.deleted_at IS NULL AND reservation_rooms.room_unit_id IS NOT NULL AND reservation_rooms.room_unit_id != ''").
+		Where("reservations.checkin_date < ? AND reservations.checkout_date > ? AND reservations.status IN ?", checkOutDate, checkInDate, activeBlockingStatuses())
+	if excludeReservationId != "" {
+		q2 = q2.Where("reservations.id != ?", excludeReservationId)
+	}
+	if err := q2.Pluck("reservation_rooms.room_unit_id", &rrIds).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range rrIds {
+		booked[id] = true
+	}
+
+	return booked, nil
+}
+
+func (r *reservationRepo) GetAvailableRoomUnits(roomId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) ([]unit.RoomUnit, error) {
+	var units []unit.RoomUnit
+	q := r.db.Model(&unit.RoomUnit{}).
+		Preload("Floor").
+		Preload("RoomStatus").
+		Joins("LEFT JOIN floors ON floors.id = room_units.floor_id").
+		Where("room_units.is_active = ? AND LOWER(room_units.status) NOT IN ?", true, []string{"maintenance", "ooo", "oos"})
+	if roomId != "" {
+		q = q.Where("room_units.room_id = ?", roomId)
+	}
+	if err := q.Order("floors.floor_number ASC, room_units.room_number ASC").Find(&units).Error; err != nil {
+		return nil, err
+	}
+
+	bookedMap, err := r.getBookedUnitIds(checkInDate, checkOutDate, excludeReservationId)
 	if err != nil {
 		return nil, err
 	}
-	return availableRooms, nil
+
+	available := make([]unit.RoomUnit, 0, len(units))
+	for _, u := range units {
+		if !bookedMap[u.Id] {
+			available = append(available, u)
+		}
+	}
+	return available, nil
+}
+
+func (r *reservationRepo) IsRoomUnitAvailable(roomUnitId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) (bool, error) {
+	if roomUnitId == "" {
+		return true, nil
+	}
+	var u unit.RoomUnit
+	if err := r.db.Where("id = ?", roomUnitId).First(&u).Error; err != nil {
+		return false, err
+	}
+	statusLower := u.Status
+	if !u.IsActive || statusLower == "maintenance" || statusLower == "ooo" || statusLower == "oos" || statusLower == "OOO" || statusLower == "OOS" {
+		return false, nil
+	}
+	bookedMap, err := r.getBookedUnitIds(checkInDate, checkOutDate, excludeReservationId)
+	if err != nil {
+		return false, err
+	}
+	return !bookedMap[roomUnitId], nil
 }
 
 func (r *reservationRepo) CheckIn(id string, roomId string, userId string) error {
@@ -187,15 +515,14 @@ func (r *reservationRepo) CheckIn(id string, roomId string, userId string) error
 		now := time.Now().In(loc)
 		isEarly := now.Hour() < 14
 
-		// 1. Ambil data reservasi saat ini untuk cek apakah sudah ada unit fisik
 		var currentRes Reservation
-		if err := tx.Where("id = ?", id).First(&currentRes).Error; err != nil {
+		if err := tx.Preload("Rooms").Where("id = ?", id).First(&currentRes).Error; err != nil {
 			return err
 		}
 
 		assignedUnitId := currentRes.RoomUnitId
 
-		// 2. Jika belum ada unit fisik, lakukan Auto-Assign berurutan (Sequential Allocation)
+		// Auto-assign physical unit sequentially if not yet assigned
 		if assignedUnitId == nil || *assignedUnitId == "" {
 			var autoUnit struct {
 				Id string
@@ -212,7 +539,6 @@ func (r *reservationRepo) CheckIn(id string, roomId string, userId string) error
 			}
 		}
 
-		// 3. Ubah status reservasi menjadi checked-in dan catat jam check-in riil
 		updateData := map[string]interface{}{
 			"status":            ReservationStatusCheckedIn,
 			"actual_checkin_at": now,
@@ -226,7 +552,6 @@ func (r *reservationRepo) CheckIn(id string, roomId string, userId string) error
 			return err
 		}
 
-		// 4. Simpan Riwayat Log Check In Harian
 		handledById := &userId
 		if userId == "" {
 			handledById = nil
@@ -246,12 +571,18 @@ func (r *reservationRepo) CheckIn(id string, roomId string, userId string) error
 			return err
 		}
 
-		// 5. Ubah status kamar fisik unit terkait menjadi Occupied
+		// Mark primary & multi-room units occupied
 		if assignedUnitId != nil && *assignedUnitId != "" {
 			tx.Table("room_units").Where("id = ?", *assignedUnitId).Update("status", "occupied")
 		}
+		for i, rm := range currentRes.Rooms {
+			if rm.RoomUnitId != nil && *rm.RoomUnitId != "" {
+				tx.Table("room_units").Where("id = ?", *rm.RoomUnitId).Update("status", "occupied")
+			} else if i == 0 && assignedUnitId != nil && *assignedUnitId != "" {
+				tx.Model(&ReservationRoom{}).Where("id = ?", rm.Id).Update("room_unit_id", *assignedUnitId)
+			}
+		}
 
-		// 6. Ubah status katalog kamar terkait menjadi Occupied
 		if err := tx.Table("rooms").Where("id = ?", roomId).Update("status", "Occupied").Error; err != nil {
 			return err
 		}
@@ -259,20 +590,15 @@ func (r *reservationRepo) CheckIn(id string, roomId string, userId string) error
 	})
 }
 
-// Implementasi fungsi CheckOut
 func (r *reservationRepo) CheckOut(id string, roomId string, userId string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 
 		var currentRes Reservation
-		if err := tx.Where("id = ?", id).First(&currentRes).Error; err == nil {
-			// Kembalikan status unit kamar fisik menjadi Available
-			if currentRes.RoomUnitId != nil && *currentRes.RoomUnitId != "" {
-				tx.Table("room_units").Where("id = ?", *currentRes.RoomUnitId).Update("status", "available")
-			}
+		if err := tx.Preload("Rooms").Where("id = ?", id).First(&currentRes).Error; err == nil {
+			r.releaseAssignedUnits(tx, &currentRes)
 		}
 
-		// 1. Ubah status reservasi menjadi checked-out dan catat jam check-out riil
 		if err := tx.Model(&Reservation{}).Where("id = ?", id).Updates(map[string]interface{}{
 			"status":             ReservationStatusCheckedOut,
 			"actual_checkout_at": now,
@@ -280,7 +606,6 @@ func (r *reservationRepo) CheckOut(id string, roomId string, userId string) erro
 			return err
 		}
 
-		// 2. Simpan Riwayat Log Check Out Harian
 		handledById := &userId
 		if userId == "" {
 			handledById = nil
@@ -299,12 +624,119 @@ func (r *reservationRepo) CheckOut(id string, roomId string, userId string) erro
 			return err
 		}
 
-		// 3. Kembalikan status kamar katalog terkait menjadi Available
 		if err := tx.Table("rooms").Where("id = ?", roomId).Update("status", "Available").Error; err != nil {
 			return err
 		}
 		return nil
 	})
+}
+
+// ---------------------------------------------------------------------------
+// Lookup helpers for quoting & guest autofill
+// ---------------------------------------------------------------------------
+
+func (r *reservationRepo) GetRoomRateById(id string) (*rate.RoomRate, error) {
+	var rr rate.RoomRate
+	if err := r.db.Where("id = ?", id).First(&rr).Error; err != nil {
+		return nil, err
+	}
+	return &rr, nil
+}
+
+func (r *reservationRepo) GetDailyRatesByRoomAndRange(roomTypeId string, startDate, endDate time.Time) ([]pricing.DailyRoomRate, error) {
+	var rates []pricing.DailyRoomRate
+	err := r.db.Where("room_type_id = ? AND date >= ? AND date < ?", roomTypeId, startDate, endDate).
+		Order("date asc").
+		Find(&rates).Error
+	return rates, err
+}
+
+func (r *reservationRepo) GetGuestById(id string) (*guest.Guest, error) {
+	var g guest.Guest
+	if err := r.db.Preload("IdentityType").Where("id = ?", id).First(&g).Error; err != nil {
+		return nil, err
+	}
+	return &g, nil
+}
+
+func (r *reservationRepo) FindGuestByEmailOrPhone(email, phone string) (*guest.Guest, error) {
+	var g guest.Guest
+	q := r.db.Model(&guest.Guest{})
+	if email != "" && phone != "" {
+		q = q.Where("email = ? OR phone = ?", email, phone)
+	} else if phone != "" {
+		q = q.Where("phone = ?", phone)
+	} else if email != "" {
+		q = q.Where("email = ?", email)
+	} else {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if err := q.First(&g).Error; err != nil {
+		return nil, err
+	}
+	return &g, nil
+}
+
+func (r *reservationRepo) CreateGuestProfile(g *guest.Guest) error {
+	return r.db.Create(g).Error
+}
+
+func (r *reservationRepo) UpdateGuestProfile(g *guest.Guest) error {
+	return r.db.Save(g).Error
+}
+
+// ---------------------------------------------------------------------------
+// Extras, Guests, Payments, Logs & Items
+// ---------------------------------------------------------------------------
+
+func (r *reservationRepo) GetExtrasByReservationId(reservationId string) ([]ReservationExtra, error) {
+	var extras []ReservationExtra
+	err := r.db.Where("reservation_id = ?", reservationId).Order("created_at asc").Find(&extras).Error
+	return extras, err
+}
+
+func (r *reservationRepo) CreateExtra(extra *ReservationExtra) error {
+	return r.db.Create(extra).Error
+}
+
+func (r *reservationRepo) DeleteExtra(id string) error {
+	return r.db.Where("id = ?", id).Delete(&ReservationExtra{}).Error
+}
+
+func (r *reservationRepo) GetGuestsByReservationId(reservationId string) ([]ReservationGuest, error) {
+	var guests []ReservationGuest
+	err := r.db.Where("reservation_id = ?", reservationId).Order("created_at asc").Find(&guests).Error
+	return guests, err
+}
+
+func (r *reservationRepo) CreateReservationGuest(g *ReservationGuest) error {
+	return r.db.Create(g).Error
+}
+
+func (r *reservationRepo) DeleteReservationGuest(id string) error {
+	return r.db.Where("id = ?", id).Delete(&ReservationGuest{}).Error
+}
+
+func (r *reservationRepo) GetPaymentsByReservationId(reservationId string) ([]ReservationPayment, error) {
+	var payments []ReservationPayment
+	err := r.db.Where("reservation_id = ?", reservationId).Order("paid_at desc").Find(&payments).Error
+	return payments, err
+}
+
+func (r *reservationRepo) GetPaymentById(id string) (*ReservationPayment, error) {
+	var p ReservationPayment
+	if err := r.db.Where("id = ?", id).First(&p).Error; err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (r *reservationRepo) CreatePayment(payment *ReservationPayment) error {
+	return r.db.Create(payment).Error
+}
+
+func (r *reservationRepo) DeletePayment(id string) error {
+	return r.db.Where("id = ?", id).Delete(&ReservationPayment{}).Error
 }
 
 func (r *reservationRepo) GetLogsByReservationId(reservationId string) ([]ReservationLog, error) {
