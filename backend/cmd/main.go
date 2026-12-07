@@ -16,6 +16,7 @@ import (
 	"citramascoweb-backend/internal/modules/notification"
 	"citramascoweb-backend/internal/modules/offer"
 	"citramascoweb-backend/internal/modules/payment"
+	"citramascoweb-backend/internal/modules/payment_method"
 	"citramascoweb-backend/internal/modules/pricing"
 	"citramascoweb-backend/internal/modules/rbac"
 	"citramascoweb-backend/internal/modules/rooms"
@@ -59,7 +60,7 @@ func main() {
 		&guest.IdentityType{}, &guest.Guest{},
 		&channel.Channel{},
 		&offer.Offer{}, &offer.OfferUsage{},
-		&payment.PaymentMethodConfig{}, &payment.Payment{}, &payment.PaymentWebhookLog{},
+		&payment_method.PaymentMethod{}, &payment.Payment{}, &payment.PaymentWebhookLog{},
 		&reservation.Reservation{}, &reservation.ReservationRoom{}, &reservation.ReservationGuest{}, &reservation.ReservationExtra{}, &reservation.ReservationPayment{}, &reservation.ReservationItem{}, &reservation.ReservationLog{},
 		&smartlock.RoomAccessCredential{}, &smartlock.RoomAccessLog{},
 		&sla.SLAPolicy{}, &sla.OperationalTask{}, &sla.StaffSLAPerformanceDaily{},
@@ -111,6 +112,7 @@ func main() {
 	slaModule := sla.NewSLAModule(db)
 	pricingModule := pricing.NewPricingModule(db)
 	auditModule := audit.NewAuditModule(db)
+	paymentMethodModule := payment_method.NewPaymentMethodModule(db)
 	paymentModule := payment.NewPaymentModule(db)
 
 	api := app.Group("/api")
@@ -139,6 +141,7 @@ func main() {
 	slaModule.RegisterRoutes(api)
 	pricingModule.RegisterRoutes(api)
 	auditModule.RegisterRoutes(api)
+	paymentMethodModule.RegisterRoutes(api)
 	paymentModule.RegisterRoutes(api)
 
 	// Register monitoring and metrics routes (/metrics, /api/metrics, /api/monitoring/services)

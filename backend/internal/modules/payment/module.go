@@ -21,13 +21,6 @@ func NewPaymentModule(db *gorm.DB) *PaymentModule {
 }
 
 func (m *PaymentModule) RegisterRoutes(r *gin.RouterGroup) {
-	// Payment Methods
-	methods := r.Group("/payment-methods")
-	methods.GET("", m.handler.GetPaymentMethods)
-	methods.POST("", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.handler.CreatePaymentMethod)
-	methods.PUT("/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.handler.UpdatePaymentMethod)
-	methods.DELETE("/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.handler.DeletePaymentMethod)
-
 	// Payments
 	payments := r.Group("/payments")
 	payments.POST("/webhook", m.handler.HandleWebhook)
