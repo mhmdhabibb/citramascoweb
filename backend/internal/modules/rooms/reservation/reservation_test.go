@@ -228,7 +228,8 @@ func (m *mockReservationRepo) CreateItem(item *ReservationItem) error { return n
 func (m *mockReservationRepo) DeleteItem(id string) error             { return nil }
 
 type mockRoomRepo struct {
-	rooms map[string]*rooms.Room
+	rooms  map[string]*rooms.Room
+	offers map[string]*offer.Offer
 }
 
 func (m *mockRoomRepo) GetAll() ([]rooms.Room, error) {
@@ -255,6 +256,11 @@ func (m *mockRoomRepo) Filter(s, a string, ci, co time.Time) ([]rooms.Room, erro
 	return nil, nil
 }
 func (m *mockRoomRepo) GetOfferByCode(code string) (*offer.Offer, error) {
+	if m.offers != nil {
+		if o, ok := m.offers[code]; ok {
+			return o, nil
+		}
+	}
 	return nil, errors.New("not found")
 }
 func (m *mockRoomRepo) CountRoomsWithOfferCode(c, e string) (int64, error) { return 0, nil }
@@ -805,5 +811,73 @@ func TestPrintCheckInDocxRightAfterBookingPopulatesAllFields(t *testing.T) {
 		if !strings.Contains(docXml, exp) {
 			t.Errorf("expected document.xml to contain %q", exp)
 		}
+	}
+}
+
+func TestRoomFieldsFallbackOnStore(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	resRepo.availUnits = []unit.RoomUnit{
+		{Id: "unit-201", RoomId: "room-1", RoomNumber: "201", Status: "available", IsActive: true},
+	}
+
+	defaultRateId := "rate-default"
+	resRepo.roomRates[defaultRateId] = &rate.RoomRate{
+		Id:       defaultRateId,
+		Name:     "Standard Room Rate",
+		BaseRate: 700000,
+	}
+
+	roomId := "room-1"
+	room := &rooms.Room{
+		Id:         roomId,
+		Name:       "Connecting Room",
+		Price:      700000,
+		RoomRateId: &defaultRateId,
+		Capacity:   2,
+		Status:     rooms.RoomStatusActive,
+	}
+
+	offerCode := "PROMO10"
+	roomRepo := &mockRoomRepo{
+		rooms: map[string]*rooms.Room{roomId: room},
+		offers: map[string]*offer.Offer{
+			offerCode: {
+				Id:            "offer-1",
+				Code:          offerCode,
+				DiscountType:  "percentage",
+				DiscountValue: 10,
+				IsActive:      true,
+			},
+		},
+	}
+	resRepo.availRooms = []rooms.Room{*room}
+
+	svc := NewReservationService(resRepo, roomRepo, nil, nil)
+	created, err := svc.Store(&dto.CreateReservationRequest{
+		CheckInDate:  "2026-12-10",
+		CheckOutDate: "2026-12-12",
+		FirstName:    "Hansen",
+		Phone:        "+6289502630300",
+		OfferCode:    &offerCode,
+		Rooms: []dto.ReservationRoomInput{
+			{RoomId: roomId, Adults: 2},
+		},
+	}, "staff-1")
+	if err != nil {
+		t.Fatalf("Store failed: %v", err)
+	}
+
+	if len(created.Rooms) != 1 {
+		t.Fatalf("expected 1 reservation room, got %d", len(created.Rooms))
+	}
+	rm := created.Rooms[0]
+	if rm.RoomRateId == nil || *rm.RoomRateId != defaultRateId {
+		t.Errorf("expected reservation_rooms[0].RoomRateId = %q, got %v", defaultRateId, rm.RoomRateId)
+	}
+	if rm.RoomUnitId == nil || *rm.RoomUnitId != "unit-201" {
+		t.Errorf("expected reservation_rooms[0].RoomUnitId = %q, got %v", "unit-201", rm.RoomUnitId)
+	}
+	if rm.OfferCode == nil || *rm.OfferCode != offerCode {
+		t.Errorf("expected reservation_rooms[0].OfferCode = %q, got %v", offerCode, rm.OfferCode)
 	}
 }

@@ -59,6 +59,17 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+func trimNonEmptyPtr(ptrs ...*string) *string {
+	for _, p := range ptrs {
+		if p != nil {
+			if trimmed := strings.TrimSpace(*p); trimmed != "" {
+				return &trimmed
+			}
+		}
+	}
+	return nil
+}
+
 func accessWindow(checkinDate, checkoutDate time.Time) (time.Time, time.Time) {
 	loc, err := time.LoadLocation("Asia/Jakarta")
 	if err != nil {
@@ -701,6 +712,7 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 				RoomRateId:      req.RoomRateId,
 				RoomUnitId:      unitPtr,
 				RatePlan:        req.RatePlan,
+				OfferCode:       req.OfferCode,
 				Adults:          adults,
 				Children:        children,
 				Infants:         infants,
@@ -731,6 +743,15 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 	anyWeekendActive := false
 	var primaryRoomData *rooms.Room
 
+	var fallbackOfferCode *string
+	if req.IsOffer == nil || *req.IsOffer {
+		fallbackOfferCode = trimNonEmptyPtr(req.OfferCode)
+	}
+	var fallbackUnitId *string
+	if len(roomInputs) == 1 {
+		fallbackUnitId = trimNonEmptyPtr(req.RoomUnitId, req.UnitId)
+	}
+
 	for idx, rmIn := range roomInputs {
 		roomData, err := s.roomRepo.GetById(rmIn.RoomId)
 		if err != nil {
@@ -747,9 +768,7 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 			return nil, fmt.Errorf("room '%s' is not available for the selected dates", roomData.Name)
 		}
 
-		if rmIn.RoomUnitId == nil && rmIn.UnitId != nil {
-			rmIn.RoomUnitId = rmIn.UnitId
-		}
+		rmIn.RoomUnitId = trimNonEmptyPtr(rmIn.RoomUnitId, rmIn.UnitId, fallbackUnitId)
 		if rmIn.RoomUnitId != nil && *rmIn.RoomUnitId != "" {
 			if usedUnitIds[*rmIn.RoomUnitId] {
 				return nil, errors.New("cannot assign the same physical room unit twice in one reservation")
@@ -764,7 +783,10 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 			usedUnitIds[*rmIn.RoomUnitId] = true
 		} else {
 			// Auto-assign the next available physical unit so key access can be generated immediately on booking
-			if availUnits, err := s.reservationRepo.GetAvailableRoomUnits(rmIn.RoomId, checkinDate, checkoutDate, ""); err == nil {
+			availUnits, err := s.reservationRepo.GetAvailableRoomUnits(rmIn.RoomId, checkinDate, checkoutDate, "")
+			if err != nil {
+				fmt.Printf("[WARN][RESERVATION-SERVICE] Failed to auto-assign room unit for room %s: %v\n", rmIn.RoomId, err)
+			} else {
 				for _, u := range availUnits {
 					if !usedUnitIds[u.Id] {
 						uid := u.Id
@@ -776,8 +798,11 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 			}
 		}
 
+		effectiveRoomRateId := trimNonEmptyPtr(rmIn.RoomRateId, req.RoomRateId, roomData.RoomRateId)
+		effectiveOfferCode := trimNonEmptyPtr(rmIn.OfferCode, fallbackOfferCode)
+
 		nightlyRate, _, _, wkActive, computedTotalRate, _ := s.calculateRoomPricing(
-			roomData, rmIn.RoomRateId, checkinDate, checkoutDate, totalNight,
+			roomData, effectiveRoomRateId, checkinDate, checkoutDate, totalNight,
 		)
 		finalRoomRate := computedTotalRate
 		if rmIn.TotalRate != nil && *rmIn.TotalRate >= 0 {
@@ -841,10 +866,10 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 			Id:                roomRowId,
 			ReservationId:     reservationId,
 			RoomId:            rmIn.RoomId,
-			RoomRateId:        rmIn.RoomRateId,
+			RoomRateId:        effectiveRoomRateId,
 			RoomUnitId:        rmIn.RoomUnitId,
 			RatePlan:          ratePlan,
-			OfferCode:         rmIn.OfferCode,
+			OfferCode:         effectiveOfferCode,
 			NightlyRate:       nightlyRate,
 			WeekendRateActive: wkActive,
 			TotalNight:        totalNight,
@@ -1312,15 +1337,22 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 		totalChildren := 0
 		totalInfants := 0
 
+		var fallbackOfferCode *string
+		if req.IsOffer == nil || *req.IsOffer {
+			fallbackOfferCode = trimNonEmptyPtr(req.OfferCode)
+		}
+		var fallbackUnitId *string
+		if len(req.Rooms) == 1 {
+			fallbackUnitId = trimNonEmptyPtr(req.RoomUnitId, req.UnitId)
+		}
+
 		for _, rmIn := range req.Rooms {
 			roomData, err := s.roomRepo.GetById(rmIn.RoomId)
 			if err != nil {
 				return nil, fmt.Errorf("room not found: %v", err)
 			}
-			if rmIn.RoomUnitId == nil && rmIn.UnitId != nil {
-			rmIn.RoomUnitId = rmIn.UnitId
-		}
-		if rmIn.RoomUnitId != nil && *rmIn.RoomUnitId != "" {
+			rmIn.RoomUnitId = trimNonEmptyPtr(rmIn.RoomUnitId, rmIn.UnitId, fallbackUnitId)
+			if rmIn.RoomUnitId != nil && *rmIn.RoomUnitId != "" {
 				if usedUnits[*rmIn.RoomUnitId] {
 					return nil, errors.New("cannot assign the same physical room unit twice")
 				}
@@ -1334,8 +1366,11 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 				usedUnits[*rmIn.RoomUnitId] = true
 			}
 
+			effectiveRoomRateId := trimNonEmptyPtr(rmIn.RoomRateId, req.RoomRateId, roomData.RoomRateId)
+			effectiveOfferCode := trimNonEmptyPtr(rmIn.OfferCode, fallbackOfferCode)
+
 			nightlyRate, _, _, wkActive, computedTotal, _ := s.calculateRoomPricing(
-				roomData, rmIn.RoomRateId, checkinDate, checkoutDate, totalNight,
+				roomData, effectiveRoomRateId, checkinDate, checkoutDate, totalNight,
 			)
 			finalRoomRate := computedTotal
 			if rmIn.TotalRate != nil && *rmIn.TotalRate >= 0 {
@@ -1395,10 +1430,10 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 				Id:                roomRowId,
 				ReservationId:     id,
 				RoomId:            rmIn.RoomId,
-				RoomRateId:        rmIn.RoomRateId,
+				RoomRateId:        effectiveRoomRateId,
 				RoomUnitId:        rmIn.RoomUnitId,
 				RatePlan:          ratePlan,
-				OfferCode:         rmIn.OfferCode,
+				OfferCode:         effectiveOfferCode,
 				NightlyRate:       nightlyRate,
 				WeekendRateActive: wkActive,
 				TotalNight:        totalNight,
