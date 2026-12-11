@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"time"
 
 	"citramascoweb-backend/config"
@@ -70,6 +71,14 @@ func main() {
 		&inventory.InventoryItem{}, &inventory.InventoryTransaction{}, &inventory.InventoryStockTake{},
 		&service_request.ServiceRequest{},
 	)
+
+	// Seed default room statuses (room_status table)
+	unit.SeedDefaultRoomStatuses(db)
+
+	// Align existing room unit statuses with the room status table
+	if err := unit.BackfillRoomUnitStatuses(db); err != nil {
+		fmt.Println("backfill room unit statuses:", err)
+	}
 
 	corsConfig := cors.Config{
 		AllowOrigins:     []string{"*"},

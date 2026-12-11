@@ -76,7 +76,7 @@ func (s *NotificationService) NotifyDirtyRoom(roomName, roomCode, roomId string)
 			_ = SendFCMPush(tokens, title, msg, map[string]interface{}{
 				"type":    "cleaning_task",
 				"room_id": roomId,
-				"status":  "dirty",
+				"status":  "VD",
 			})
 		}
 	}()
@@ -118,7 +118,7 @@ func (s *NotificationService) NotifyRoomCleaned(roomName, roomCode, roomId strin
 			_ = SendFCMPush(tokens, title, msg, map[string]interface{}{
 				"type":    "room_cleaned",
 				"room_id": roomId,
-				"status":  "vacant_clean",
+				"status":  "VC",
 			})
 		}
 	}()

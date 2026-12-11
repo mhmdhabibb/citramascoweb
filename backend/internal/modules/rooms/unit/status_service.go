@@ -1,4 +1,4 @@
-﻿package unit
+package unit
 
 import (
 	"citramascoweb-backend/internal/dto"
@@ -124,4 +124,57 @@ func SeedDefaultRoomStatuses(db *gorm.DB) {
 			})
 		}
 	}
+}
+
+// BackfillRoomUnitStatuses aligns existing room_units.status values with the room_status table.
+// Units that already reference a room status get their status synced from it; units
+// with a legacy status (e.g. "available", "occupied", "dirty") get mapped to the
+// matching room status code and are linked to the room status record.
+func BackfillRoomUnitStatuses(db *gorm.DB) error {
+	var statuses []RoomStatus
+	if err := db.Find(&statuses).Error; err != nil {
+		return err
+	}
+	byCode := make(map[string]*RoomStatus)
+	for i := range statuses {
+		byCode[strings.ToUpper(statuses[i].Code)] = &statuses[i]
+	}
+
+	type unitStatusRow struct {
+		Id     string
+		Status string
+	}
+	var rows []unitStatusRow
+	if err := db.Table("room_units").Select("id", "status").Where("room_status_id IS NULL OR room_status_id = ''").Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, r := range rows {
+		code, ok := NormalizeStatusInput(r.Status)
+		if !ok || code == StatusReserved {
+			continue
+		}
+		rs, found := byCode[code]
+		if !found || rs == nil || rs.Id == "" {
+			continue
+		}
+		if err := db.Model(&RoomUnit{}).Where("id = ?", r.Id).Updates(map[string]interface{}{
+			"status":         code,
+			"room_status_id": rs.Id,
+		}).Error; err != nil {
+			return err
+		}
+	}
+
+	var units []RoomUnit
+	if err := db.Preload("RoomStatus").Find(&units).Error; err != nil {
+		return err
+	}
+	for _, u := range units {
+		if u.RoomStatus != nil && u.RoomStatus.Id != "" && u.Status != u.RoomStatus.Code {
+			if err := db.Model(&RoomUnit{}).Where("id = ?", u.Id).Update("status", u.RoomStatus.Code).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

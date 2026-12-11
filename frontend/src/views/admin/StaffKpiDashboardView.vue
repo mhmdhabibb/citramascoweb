@@ -5,6 +5,7 @@ import { reservationService } from '@/services/admin/reservationService'
 import { inventoryService } from '@/services/admin/inventoryService'
 import { userService } from '@/services/admin/userService'
 import { roomUnitService } from '@/services/admin/roomUnitService'
+import { isRoomUnitDirty, isRoomUnitMaintenance, isRoomUnitOccupied, isRoomUnitVacantClean } from '@/lib/roomUnitStatus'
 import { useToastStore } from '@/stores/toastStore'
 import type { ServiceRequest, Reservation, User, RoomUnit, InventoryItem } from '@/types'
 import VueApexCharts from 'vue3-apexcharts'
@@ -351,10 +352,10 @@ const reservationStats = computed(() => {
 // -------------------------------------------------------------
 const roomStatusSummary = computed(() => {
   const total = roomUnits.value.length
-  const occupied = roomUnits.value.filter((r) => r.status === 'occupied').length
-  const available = roomUnits.value.filter((r) => r.status === 'available').length
-  const dirty = roomUnits.value.filter((r) => r.status === 'dirty').length
-  const maintenance = roomUnits.value.filter((r) => r.status === 'maintenance').length
+  const occupied = roomUnits.value.filter((r) => isRoomUnitOccupied(r)).length
+  const available = roomUnits.value.filter((r) => isRoomUnitVacantClean(r)).length
+  const dirty = roomUnits.value.filter((r) => isRoomUnitDirty(r)).length
+  const maintenance = roomUnits.value.filter((r) => isRoomUnitMaintenance(r)).length
   return { total, occupied, available, dirty, maintenance, occupancyRate: total > 0 ? Math.round((occupied / total) * 100) : 0 }
 })
 

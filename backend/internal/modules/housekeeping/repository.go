@@ -41,6 +41,7 @@ func (r *housekeepingRepository) GetDirtyRoomUnits() ([]unit.RoomUnit, error) {
 	if err != nil {
 		return nil, err
 	}
+	unit.SyncRoomUnitStatuses(allUnits)
 
 	dirty := make([]unit.RoomUnit, 0)
 	for _, u := range allUnits {
@@ -65,6 +66,7 @@ func (r *housekeepingRepository) GetRoomUnitById(id string) (*unit.RoomUnit, err
 		}
 		return nil, err
 	}
+	u.SyncStatusFromRoomStatus()
 	u.OperationalStatus = unit.ResolveOperationalStatus(u.Status, u.RoomStatus)
 	return &u, nil
 }

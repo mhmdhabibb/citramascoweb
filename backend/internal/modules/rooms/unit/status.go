@@ -8,19 +8,87 @@ import (
 	"gorm.io/gorm"
 )
 
+// Canonical room unit status values, aligned with the room_status table codes.
 const (
-	StatusVacantClean = "vacant_clean"
-	StatusOccupied    = "occupied"
-	StatusDirty       = "dirty"
-	StatusMaintenance = "maintenance"
+	StatusVacantClean = "VC"  // Vacant Clean
+	StatusOccupied    = "OC"  // Occupied Clean
+	StatusDirty       = "VD"  // Vacant Dirty
+	StatusMaintenance = "OOO" // Out of Order
 	StatusReserved    = "reserved"
 )
 
+// roomStatusCodes lists all codes present in the room_status table.
+var roomStatusCodes = []string{"VC", "VD", "OC", "OD", "OOO", "OOS", "DND", "SO"}
+
+// statusAliasMap maps accepted status input aliases to canonical room status codes.
+var statusAliasMap = map[string]string{
+	"vc": "VC", "vacant_clean": "VC", "vacant clean": "VC", "available": "VC",
+	"vd": "VD", "dirty": "VD", "vacant_dirty": "VD", "vacant dirty": "VD",
+	"oc": "OC", "occupied": "OC", "occupied_clean": "OC", "occupied clean": "OC",
+	"od": "OD", "occupied_dirty": "OD",
+	"ooo": "OOO", "maintenance": "OOO", "out of order": "OOO",
+	"oos": "OOS", "out of service": "OOS",
+	"dnd": "DND", "do not disturb": "DND",
+	"so": "SO", "sleep out": "SO",
+	"reserved": StatusReserved,
+}
+
+// defaultRoomStatusNames maps normalized default room status names to codes.
+var defaultRoomStatusNames = map[string]string{
+	"vacantclean":   StatusVacantClean,
+	"vacantdirty":   StatusDirty,
+	"occupiedclean": StatusOccupied,
+	"occupieddirty": "OD",
+	"outoforder":    StatusMaintenance,
+	"outofservice":  "OOS",
+	"donotdisturb":  "DND",
+	"sleepout":      "SO",
+}
+
+// IsRoomStatusInput reports whether the status input is a room status table value
+// (a room status code like VC, or a room status name like "Vacant Clean").
+func IsRoomStatusInput(status string) bool {
+	st := strings.ToLower(strings.TrimSpace(status))
+	if st == "" {
+		return false
+	}
+	for _, c := range roomStatusCodes {
+		if strings.EqualFold(c, status) {
+			return true
+		}
+	}
+	key := strings.ReplaceAll(st, " ", "")
+	_, ok := defaultRoomStatusNames[key]
+	return ok
+}
+
+// NormalizeStatusInput resolves a status input (alias, code, or name) to the
+// canonical room status code.
+func NormalizeStatusInput(status string) (string, bool) {
+	st := strings.ToLower(strings.TrimSpace(status))
+	if st == "" {
+		return "", false
+	}
+	if code, ok := statusAliasMap[st]; ok {
+		return code, true
+	}
+	// exact code (case-insensitive)
+	for _, c := range roomStatusCodes {
+		if strings.EqualFold(c, status) {
+			return c, true
+		}
+	}
+	// name lookup (case-insensitive, ignoring spaces)
+	key := strings.ReplaceAll(st, " ", "")
+	if code, ok := defaultRoomStatusNames[key]; ok {
+		return code, true
+	}
+	return "", false
+}
+
 // IsDirtyStatus reports whether a room unit is dirty based on its status string or master RoomStatus.
 func IsDirtyStatus(status string, roomStatus *RoomStatus) bool {
-	st := strings.ToLower(strings.TrimSpace(status))
-	switch st {
-	case "dirty", "vacant_dirty", "vacant dirty", "vd", "od", "occupied_dirty":
+	if code, ok := NormalizeStatusInput(status); ok && (code == StatusDirty || code == "OD") {
 		return true
 	}
 	if roomStatus != nil {
@@ -37,9 +105,7 @@ func IsDirtyStatus(status string, roomStatus *RoomStatus) bool {
 
 // IsOccupiedStatus reports whether a room unit is currently occupied.
 func IsOccupiedStatus(status string, roomStatus *RoomStatus) bool {
-	st := strings.ToLower(strings.TrimSpace(status))
-	switch st {
-	case "occupied", "oc", "occupied_clean":
+	if code, ok := NormalizeStatusInput(status); ok && (code == StatusOccupied || code == "OD") {
 		return true
 	}
 	if roomStatus != nil && strings.EqualFold(strings.TrimSpace(roomStatus.Code), "OC") {
@@ -50,9 +116,7 @@ func IsOccupiedStatus(status string, roomStatus *RoomStatus) bool {
 
 // IsMaintenanceStatus reports whether a room unit is under maintenance / out of order / out of service.
 func IsMaintenanceStatus(status string, roomStatus *RoomStatus) bool {
-	st := strings.ToLower(strings.TrimSpace(status))
-	switch st {
-	case "maintenance", "ooo", "oos":
+	if code, ok := NormalizeStatusInput(status); ok && (code == StatusMaintenance || code == "OOS") {
 		return true
 	}
 	if roomStatus != nil {
@@ -66,9 +130,7 @@ func IsMaintenanceStatus(status string, roomStatus *RoomStatus) bool {
 
 // IsVacantCleanStatus reports whether a room unit is clean and ready for check-in.
 func IsVacantCleanStatus(status string, roomStatus *RoomStatus) bool {
-	st := strings.ToLower(strings.TrimSpace(status))
-	switch st {
-	case "vacant_clean", "vacant clean", "available", "vc":
+	if code, ok := NormalizeStatusInput(status); ok && code == StatusVacantClean {
 		return true
 	}
 	if roomStatus != nil && strings.EqualFold(strings.TrimSpace(roomStatus.Code), "VC") {
@@ -82,45 +144,29 @@ func ResolveOperationalStatus(status string, roomStatus *RoomStatus) string {
 	if roomStatus != nil && strings.TrimSpace(roomStatus.Name) != "" {
 		return roomStatus.Name
 	}
-	if IsDirtyStatus(status, roomStatus) {
+	if IsDirtyStatus(status, nil) {
 		return "Dirty"
 	}
-	if IsOccupiedStatus(status, roomStatus) {
+	if IsOccupiedStatus(status, nil) {
 		return "Occupied"
 	}
-	if IsMaintenanceStatus(status, roomStatus) {
+	if IsMaintenanceStatus(status, nil) {
 		return "Maintenance"
 	}
 	return "Vacant Clean"
 }
 
-// CanonicalStatusAndCode maps supported room unit status inputs to (dbStatus, roomStatusMasterCode, ok).
+// CanonicalStatusAndCode maps supported status inputs to (dbStatus, roomStatusCode, ok).
 func CanonicalStatusAndCode(status string) (dbStatus string, masterCode string, ok bool) {
-	st := strings.ToLower(strings.TrimSpace(status))
-	switch st {
-	case "available":
-		return "available", "VC", true
-	case "vacant_clean", "vacant clean", "vc":
-		return StatusVacantClean, "VC", true
-	case "occupied", "oc":
-		return StatusOccupied, "OC", true
-	case "dirty", "vacant_dirty", "vacant dirty", "vd":
-		return StatusDirty, "VD", true
-	case "od":
-		return StatusDirty, "OD", true
-	case "maintenance", "ooo":
-		return StatusMaintenance, "OOO", true
-	case "oos":
-		return StatusMaintenance, "OOS", true
-	case "dnd":
-		return "dnd", "DND", true
-	case "so":
-		return "so", "SO", true
-	case "reserved":
-		return StatusReserved, "", true
-	default:
+	code, ok := NormalizeStatusInput(status)
+	if !ok {
 		return "", "", false
 	}
+	dbStatus = code
+	if code != StatusReserved {
+		masterCode = code
+	}
+	return dbStatus, masterCode, ok
 }
 
 // SyncRoomUnitStatus updates room_units.status and synchronizes room_status_id inside tx when a matching master status exists.

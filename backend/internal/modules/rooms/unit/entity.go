@@ -24,26 +24,42 @@ func (RoomStatus) TableName() string {
 }
 
 type RoomUnit struct {
-	Id               string         `gorm:"type:varchar(191);primaryKey" json:"id"`
-	RoomNumber       string         `gorm:"type:varchar(50);uniqueIndex;not null" json:"room_number"`
-	RoomId           string         `gorm:"type:varchar(191);not null" json:"room_id"`
-	Room             rooms.Room     `gorm:"foreignKey:RoomId;references:Id" json:"room"`
-	FloorId          string         `gorm:"type:varchar(191);not null" json:"floor_id"`
-	Floor            floor.Floor    `gorm:"foreignKey:FloorId;references:Id" json:"floor"`
+	Id                 string         `gorm:"type:varchar(191);primaryKey" json:"id"`
+	RoomNumber         string         `gorm:"type:varchar(50);uniqueIndex;not null" json:"room_number"`
+	RoomId             string         `gorm:"type:varchar(191);not null" json:"room_id"`
+	Room               rooms.Room     `gorm:"foreignKey:RoomId;references:Id" json:"room"`
+	FloorId            string         `gorm:"type:varchar(191);not null" json:"floor_id"`
+	Floor              floor.Floor    `gorm:"foreignKey:FloorId;references:Id" json:"floor"`
 	RoomStatusId       *string        `gorm:"type:varchar(191);index" json:"room_status_id"`
 	RoomStatus         *RoomStatus    `gorm:"foreignKey:RoomStatusId;references:Id" json:"room_status,omitempty"`
-	Status             string         `gorm:"type:varchar(50);default:'available'" json:"status"` // backward compatibility
+	Status             string         `gorm:"type:varchar(50);default:'VC'" json:"status"` // room status code (e.g. VC, VD, OC, OD, OOO, OOS, DND, SO)
 	IsAvailable        bool           `gorm:"-" json:"is_available"`
 	AvailabilityStatus string         `gorm:"-" json:"availability_status,omitempty"`
 	OperationalStatus  string         `gorm:"-" json:"operational_status,omitempty"`
-	LockProvider     *string        `gorm:"type:varchar(100)" json:"lock_provider"`             // ttlock, tuya, yale
-	LockName         *string        `gorm:"type:varchar(100)" json:"lock_name"`
-	LockMacAddress   *string        `gorm:"type:varchar(100)" json:"lock_mac_address"`
-	GatewayId        *string        `gorm:"type:varchar(100)" json:"gateway_id"`
-	BatteryLevel     *int           `gorm:"default:100" json:"battery_level"`
-	BatteryUpdatedAt *time.Time     `json:"battery_updated_at"`
-	IsActive         bool           `gorm:"default:true" json:"is_active"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
-	DeletedAt        gorm.DeletedAt `gorm:"index" json:"-"`
+	LockProvider       *string        `gorm:"type:varchar(100)" json:"lock_provider"` // ttlock, tuya, yale
+	LockName           *string        `gorm:"type:varchar(100)" json:"lock_name"`
+	LockMacAddress     *string        `gorm:"type:varchar(100)" json:"lock_mac_address"`
+	GatewayId          *string        `gorm:"type:varchar(100)" json:"gateway_id"`
+	BatteryLevel       *int           `gorm:"default:100" json:"battery_level"`
+	BatteryUpdatedAt   *time.Time     `json:"battery_updated_at"`
+	IsActive           bool           `gorm:"default:true" json:"is_active"`
+	CreatedAt          time.Time      `json:"created_at"`
+	UpdatedAt          time.Time      `json:"updated_at"`
+	DeletedAt          gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
+// SyncStatusFromRoomStatus sets the unit status from its linked room status.
+// The room unit's status is derived from the room status table.
+func (u *RoomUnit) SyncStatusFromRoomStatus() {
+	if u == nil || u.RoomStatus == nil || u.RoomStatus.Id == "" {
+		return
+	}
+	u.Status = u.RoomStatus.Code
+}
+
+// SyncRoomUnitStatuses syncs the status of each unit from its linked room status.
+func SyncRoomUnitStatuses(units []RoomUnit) {
+	for i := range units {
+		units[i].SyncStatusFromRoomStatus()
+	}
 }

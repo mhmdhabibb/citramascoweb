@@ -7,6 +7,7 @@ import { reservationService } from '@/services/admin/reservationService'
 import { roomUnitService } from '@/services/admin/roomUnitService'
 import { floorService } from '@/services/admin/floorService'
 import VueApexCharts from 'vue3-apexcharts'
+import { isRoomUnitDirty, isRoomUnitMaintenance, isRoomUnitOccupied, isRoomUnitVacantClean, normalizeRoomUnitStatus } from '@/lib/roomUnitStatus'
 
 const dashboardStore = useDashboardStore()
 const authStore = useAuthStore()
@@ -168,10 +169,10 @@ const changeRange = async (range) => {
 }
 
 // --- Live Operational Computed Properties ---
-const availableUnitsCount = computed(() => roomUnits.value.filter((u) => u.status === 'available').length)
-const occupiedUnitsCount = computed(() => roomUnits.value.filter((u) => u.status === 'occupied').length)
-const dirtyUnitsCount = computed(() => roomUnits.value.filter((u) => u.status === 'dirty').length)
-const maintenanceUnitsCount = computed(() => roomUnits.value.filter((u) => u.status === 'maintenance').length)
+const availableUnitsCount = computed(() => roomUnits.value.filter((u) => isRoomUnitVacantClean(u)).length)
+const occupiedUnitsCount = computed(() => roomUnits.value.filter((u) => isRoomUnitOccupied(u)).length)
+const dirtyUnitsCount = computed(() => roomUnits.value.filter((u) => isRoomUnitDirty(u)).length)
+const maintenanceUnitsCount = computed(() => roomUnits.value.filter((u) => isRoomUnitMaintenance(u)).length)
 
 // Group room units by floor for live room rack matrix
 const unitsByFloor = computed(() => {
@@ -484,17 +485,17 @@ onMounted(async () => {
                   :key="unit.id"
                   class="px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all shadow-xs border"
                   :class="{
-                    'bg-emerald-500 text-white border-emerald-600': unit.status === 'available',
-                    'bg-indigo-600 text-white border-indigo-700': unit.status === 'occupied',
-                    'bg-amber-400 text-amber-950 border-amber-500': unit.status === 'dirty',
-                    'bg-rose-500 text-white border-rose-600': unit.status === 'maintenance',
+                    'bg-emerald-500 text-white border-emerald-600': isRoomUnitVacantClean(unit),
+                    'bg-indigo-600 text-white border-indigo-700': isRoomUnitOccupied(unit),
+                    'bg-amber-400 text-amber-950 border-amber-500': isRoomUnitDirty(unit),
+                    'bg-rose-500 text-white border-rose-600': isRoomUnitMaintenance(unit),
                   }"
-                  :title="`${unit.room_number} - ${unit.room?.name || ''} (${unit.status})`"
+                  :title="`${unit.room_number} - ${unit.room?.name || ''} (${unit.room_status?.name || normalizeRoomUnitStatus(unit.status)})`"
                 >
                   <span>🚪</span>
                   <span>{{ unit.room_number }}</span>
                   <span class="text-[10px] opacity-85 font-semibold">
-                    {{ unit.status === 'available' ? 'Ready' : unit.status === 'occupied' ? 'Occupied' : unit.status === 'dirty' ? 'Dirty' : 'Maintenance' }}
+                    {{ unit.room_status?.name || (isRoomUnitVacantClean(unit) ? 'Vacant Clean' : isRoomUnitOccupied(unit) ? 'Occupied' : isRoomUnitDirty(unit) ? 'Vacant Dirty' : isRoomUnitMaintenance(unit) ? 'Out of Order' : normalizeRoomUnitStatus(unit.status)) }}
                   </span>
                 </div>
               </div>

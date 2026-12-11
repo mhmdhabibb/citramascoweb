@@ -7,6 +7,7 @@ import { canMutateData } from '@/config/access'
 import { useToastStore } from '@/stores/toastStore'
 import type { Floor, Room, RoomUnit } from '@/types'
 import { computed, onMounted, ref } from 'vue'
+import { isRoomUnitDirty, isRoomUnitMaintenance, isRoomUnitOccupied, isRoomUnitVacantClean, normalizeRoomUnitStatus } from '@/lib/roomUnitStatus'
 
 const authStore = useAuthStore()
 
@@ -30,7 +31,7 @@ const form = ref({
   room_number: '',
   room_id: '',
   floor_id: '',
-  status: 'available',
+  status: 'VC',
 })
 
 // Preview detail tipe kamar yang dipilih
@@ -40,10 +41,10 @@ const selectedRoomDetails = computed(() => {
 
 // Stats
 const totalUnits = computed(() => units.value.length)
-const availableUnits = computed(() => units.value.filter((u) => u.status === 'available').length)
-const occupiedUnits = computed(() => units.value.filter((u) => u.status === 'occupied').length)
-const dirtyUnits = computed(() => units.value.filter((u) => u.status === 'dirty').length)
-const maintenanceUnits = computed(() => units.value.filter((u) => u.status === 'maintenance').length)
+const availableUnits = computed(() => units.value.filter((u) => isRoomUnitVacantClean(u)).length)
+const occupiedUnits = computed(() => units.value.filter((u) => isRoomUnitOccupied(u)).length)
+const dirtyUnits = computed(() => units.value.filter((u) => isRoomUnitDirty(u)).length)
+const maintenanceUnits = computed(() => units.value.filter((u) => isRoomUnitMaintenance(u)).length)
 
 const fetchData = async () => {
   try {
@@ -81,7 +82,7 @@ const filteredUnits = computed(() => {
 
     const matchesFloor = floorFilter.value === 'All' || unit.floor_id === floorFilter.value
     const matchesType = typeFilter.value === 'All' || unit.room_id === typeFilter.value
-    const matchesStatus = statusFilter.value === 'All' || unit.status === statusFilter.value
+    const matchesStatus = statusFilter.value === 'All' || normalizeRoomUnitStatus(unit.status) === statusFilter.value
 
     return matchesSearch && matchesFloor && matchesType && matchesStatus
   })
@@ -94,7 +95,7 @@ const openCreateModal = () => {
     room_number: '',
     room_id: rooms.value[0]?.id || '',
     floor_id: floors.value[0]?.id || '',
-    status: 'available',
+    status: 'VC',
   }
   isModalOpen.value = true
 }
@@ -106,7 +107,7 @@ const openEditModal = (item: RoomUnit) => {
     room_number: item.room_number,
     room_id: item.room_id,
     floor_id: item.floor_id,
-    status: item.status || 'available',
+    status: normalizeRoomUnitStatus(item.room_status?.code || item.status) || 'VC',
   }
   isModalOpen.value = true
 }
@@ -259,10 +260,14 @@ const deleteRoomUnit = async (id: string, roomNumber: string) => {
 
           <select v-model="statusFilter" class="filter-select">
             <option value="All">All Statuses</option>
-            <option value="available">Available</option>
-            <option value="occupied">Occupied</option>
-            <option value="dirty">Dirty</option>
-            <option value="maintenance">Maintenance</option>
+            <option value="VC">Vacant Clean (VC)</option>
+            <option value="VD">Vacant Dirty (VD)</option>
+            <option value="OC">Occupied Clean (OC)</option>
+            <option value="OD">Occupied Dirty (OD)</option>
+            <option value="OOO">Out of Order (OOO)</option>
+            <option value="OOS">Out of Service (OOS)</option>
+            <option value="DND">Do Not Disturb (DND)</option>
+            <option value="SO">Sleep Out (SO)</option>
           </select>
         </div>
       </div>
@@ -311,46 +316,47 @@ const deleteRoomUnit = async (id: string, roomNumber: string) => {
                   <span
                     class="status-pill"
                     :class="{
-                      'status-available': unit.status === 'available',
-                      'status-occupied': unit.status === 'occupied',
-                      'status-dirty': unit.status === 'dirty',
-                      'status-maintenance': unit.status === 'maintenance',
+                      'status-available': isRoomUnitVacantClean(unit),
+                      'status-occupied': isRoomUnitOccupied(unit),
+                      'status-dirty': isRoomUnitDirty(unit),
+                      'status-maintenance': isRoomUnitMaintenance(unit),
                     }"
+                    :title="unit.room_status?.name || normalizeRoomUnitStatus(unit.status)"
                   >
-                    {{ unit.status?.toUpperCase() }}
+                    {{ unit.room_status?.name || normalizeRoomUnitStatus(unit.status) }}
                   </span>
                 </td>
                 <td v-if="canMutateData(authStore.role)" class="text-center">
                   <div class="flex items-center justify-center gap-1">
                     <button
-                      @click="updateStatusQuick(unit.id, 'available')"
+                      @click="updateStatusQuick(unit.id, 'VC')"
                       class="quick-btn"
-                      :class="unit.status === 'available' ? 'quick-btn-active' : ''"
-                      title="Set Available"
+                      :class="isRoomUnitVacantClean(unit) ? 'quick-btn-active' : ''"
+                      title="Set Vacant Clean (VC)"
                     >
                       ✨
                     </button>
                     <button
-                      @click="updateStatusQuick(unit.id, 'occupied')"
+                      @click="updateStatusQuick(unit.id, 'OC')"
                       class="quick-btn"
-                      :class="unit.status === 'occupied' ? 'quick-btn-active' : ''"
-                      title="Set Occupied"
+                      :class="normalizeRoomUnitStatus(unit.status) === 'OC' ? 'quick-btn-active' : ''"
+                      title="Set Occupied Clean (OC)"
                     >
                       🛏️
                     </button>
                     <button
-                      @click="updateStatusQuick(unit.id, 'dirty')"
+                      @click="updateStatusQuick(unit.id, 'VD')"
                       class="quick-btn"
-                      :class="unit.status === 'dirty' ? 'quick-btn-active' : ''"
-                      title="Set Dirty (Cleaning)"
+                      :class="normalizeRoomUnitStatus(unit.status) === 'VD' ? 'quick-btn-active' : ''"
+                      title="Set Vacant Dirty (VD)"
                     >
                       🧹
                     </button>
                     <button
-                      @click="updateStatusQuick(unit.id, 'maintenance')"
+                      @click="updateStatusQuick(unit.id, 'OOO')"
                       class="quick-btn"
-                      :class="unit.status === 'maintenance' ? 'quick-btn-active' : ''"
-                      title="Set Maintenance"
+                      :class="normalizeRoomUnitStatus(unit.status) === 'OOO' ? 'quick-btn-active' : ''"
+                      title="Set Out of Order (OOO)"
                     >
                       🔧
                     </button>
@@ -450,10 +456,14 @@ const deleteRoomUnit = async (id: string, roomNumber: string) => {
           <div class="form-group">
             <label>Status Awal</label>
             <select v-model="form.status" class="form-input">
-              <option value="available">Available</option>
-              <option value="occupied">Occupied</option>
-              <option value="dirty">Dirty (Needs Cleaning)</option>
-              <option value="maintenance">Maintenance (Broken)</option>
+              <option value="VC">Vacant Clean (VC)</option>
+              <option value="VD">Vacant Dirty (VD)</option>
+              <option value="OC">Occupied Clean (OC)</option>
+              <option value="OD">Occupied Dirty (OD)</option>
+              <option value="OOO">Out of Order (OOO)</option>
+              <option value="OOS">Out of Service (OOS)</option>
+              <option value="DND">Do Not Disturb (DND)</option>
+              <option value="SO">Sleep Out (SO)</option>
             </select>
           </div>
         </div>

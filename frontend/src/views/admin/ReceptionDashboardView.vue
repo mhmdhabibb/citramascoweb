@@ -11,6 +11,7 @@ import { channelService } from '@/services/admin/channelService'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { roomUnitService } from '@/services/admin/roomUnitService'
+import { isRoomUnitOccupied } from '@/lib/roomUnitStatus'
 import type { Reservation, Room, Channel, RoomUnit } from '@/types'
 import {
   Calendar as CalendarIcon,
@@ -47,7 +48,7 @@ const chartKey = ref(0)
 
 // State from Database
 const roomUnits = ref<RoomUnit[]>([])
-const occupiedUnits = computed(() => roomUnits.value.filter(u => u.status === 'occupied'))
+const occupiedUnits = computed(() => roomUnits.value.filter(u => isRoomUnitOccupied(u)))
 const fetchRoomUnits = async () => {
   try {
     loading.value = true

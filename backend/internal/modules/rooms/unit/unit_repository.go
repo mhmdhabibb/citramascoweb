@@ -44,6 +44,7 @@ func (r *roomUnitRepository) GetAll() ([]RoomUnit, error) {
 	if err != nil {
 		return nil, err
 	}
+	SyncRoomUnitStatuses(units)
 	return units, nil
 }
 
@@ -53,6 +54,7 @@ func (r *roomUnitRepository) GetById(id string) (*RoomUnit, error) {
 	if err != nil {
 		return nil, err
 	}
+	unit.SyncStatusFromRoomStatus()
 	return &unit, nil
 }
 
@@ -62,6 +64,7 @@ func (r *roomUnitRepository) GetByRoomNumber(roomNumber string) (*RoomUnit, erro
 	if err != nil {
 		return nil, err
 	}
+	unit.SyncStatusFromRoomStatus()
 	return &unit, nil
 }
 
@@ -71,6 +74,7 @@ func (r *roomUnitRepository) GetByRoomId(roomId string) ([]RoomUnit, error) {
 	if err != nil {
 		return nil, err
 	}
+	SyncRoomUnitStatuses(units)
 	return units, nil
 }
 
@@ -80,6 +84,7 @@ func (r *roomUnitRepository) GetByFloorId(floorId string) ([]RoomUnit, error) {
 	if err != nil {
 		return nil, err
 	}
+	SyncRoomUnitStatuses(units)
 	return units, nil
 }
 
@@ -95,6 +100,7 @@ func (r *roomUnitRepository) GetByFilterWithDates(roomId, floorId string, checkI
 	if err := q.Order("room_number asc").Find(&units).Error; err != nil {
 		return nil, err
 	}
+	SyncRoomUnitStatuses(units)
 
 	bookedStatusMap := make(map[string]string)
 	if checkInDate != nil && checkOutDate != nil {
@@ -180,12 +186,13 @@ func (r *roomUnitRepository) GetNextAvailableUnit(roomId string) (*RoomUnit, err
 	var unit RoomUnit
 	err := r.db.Joins("LEFT JOIN floors ON floors.id = room_units.floor_id").
 		Preload("Room").Preload("Floor").Preload("RoomStatus").
-		Where("room_units.room_id = ? AND LOWER(room_units.status) IN ?", roomId, []string{"available", "vc", "vacant_clean", "vacant clean"}).
+		Where("room_units.room_id = ? AND LOWER(room_units.status) IN ?", roomId, []string{"vc", "vacant_clean", "vacant clean", "available"}).
 		Order("floors.floor_number ASC, room_units.room_number ASC").
 		First(&unit).Error
 	if err != nil {
 		return nil, err
 	}
+	unit.SyncStatusFromRoomStatus()
 	return &unit, nil
 }
 

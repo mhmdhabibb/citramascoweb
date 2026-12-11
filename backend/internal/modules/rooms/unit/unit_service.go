@@ -3,7 +3,6 @@ package unit
 import (
 	"citramascoweb-backend/internal/dto"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -78,9 +77,21 @@ func (s *roomUnitService) Create(req *dto.CreateRoomUnitRequest) error {
 		return errors.New("room number is already in use")
 	}
 
-	status := "available"
+	status := StatusVacantClean // default: Vacant Clean (VC)
 	if req.Status != "" {
-		status = strings.ToLower(req.Status)
+		if !IsRoomStatusInput(req.Status) {
+			return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+		}
+		dbStatus, _, ok := CanonicalStatusAndCode(req.Status)
+		if !ok {
+			return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+		}
+		status = dbStatus
+	}
+	if req.RoomStatusId != nil && *req.RoomStatusId != "" {
+		if roomStat, err := s.repo.GetStatusById(*req.RoomStatusId); err == nil && roomStat != nil {
+			status = roomStat.Code
+		}
 	}
 
 	newUnit := &RoomUnit{
@@ -118,11 +129,22 @@ func (s *roomUnitService) Update(id string, req *dto.UpdateRoomUnitRequest) erro
 	if req.FloorId != "" {
 		existing.FloorId = req.FloorId
 	}
+	if req.Status != "" {
+		if !IsRoomStatusInput(req.Status) {
+			return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+		}
+		dbStatus, _, ok := CanonicalStatusAndCode(req.Status)
+		if !ok {
+			return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+		}
+		existing.Status = dbStatus
+	} else if req.RoomStatusId != nil && *req.RoomStatusId != "" {
+		if roomStat, err := s.repo.GetStatusById(*req.RoomStatusId); err == nil && roomStat != nil {
+			existing.Status = roomStat.Code
+		}
+	}
 	if req.RoomStatusId != nil {
 		existing.RoomStatusId = req.RoomStatusId
-	}
-	if req.Status != "" {
-		existing.Status = strings.ToLower(req.Status)
 	}
 	existing.UpdatedAt = time.Now()
 
@@ -130,9 +152,12 @@ func (s *roomUnitService) Update(id string, req *dto.UpdateRoomUnitRequest) erro
 }
 
 func (s *roomUnitService) UpdateStatus(id string, status string) error {
+	if !IsRoomStatusInput(status) {
+		return errors.New("status tidak valid (harus: kode status VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+	}
 	dbStatus, targetCode, ok := CanonicalStatusAndCode(status)
 	if !ok {
-		return errors.New("status tidak valid (harus: vacant_clean, available, occupied, dirty, vacant_dirty, maintenance, atau kode status VC, VD, OC, OD, OOO, OOS)")
+		return errors.New("status tidak valid (harus: kode status VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
 	}
 
 	_, err := s.repo.GetById(id)

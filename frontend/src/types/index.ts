@@ -79,7 +79,7 @@ export interface RoomUnit {
   room?: Room
   floor_id: string
   floor?: Floor
-  status: 'available' | 'occupied' | 'dirty' | 'maintenance' | string
+  status: string
   room_status_id?: string
   room_status?: RoomStatus
   created_at?: string

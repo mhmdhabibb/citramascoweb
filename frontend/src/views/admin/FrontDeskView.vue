@@ -4,6 +4,7 @@ import { useToastStore as useToast } from '@/stores/toastStore'
 import { floorService } from '@/services/admin/floorService'
 import { roomUnitService } from '@/services/admin/roomUnitService'
 import type { Floor, RoomUnit } from '@/types'
+import { isRoomUnitDirty, isRoomUnitMaintenance, isRoomUnitOccupied, normalizeRoomUnitStatus } from '@/lib/roomUnitStatus'
 import { useRouter } from 'vue-router'
 import { Monitor, Building, CalendarCheck } from 'lucide-vue-next'
 
@@ -46,17 +47,11 @@ const unitsByFloor = computed(() => {
   return map
 })
 
-const statusClass = (s: string) => {
-  switch (s) {
-    case 'dirty':
-      return 'bg-amber-400 text-amber-900'
-    case 'maintenance':
-      return 'bg-rose-400 text-rose-900'
-    case 'occupied':
-      return 'bg-slate-700 text-white'
-    default:
-      return 'bg-emerald-400 text-emerald-900'
-  }
+const statusClass = (unit: { status?: string | null } | null | undefined) => {
+  if (isRoomUnitDirty(unit)) return 'bg-amber-400 text-amber-900'
+  if (isRoomUnitMaintenance(unit)) return 'bg-rose-400 text-rose-900'
+  if (isRoomUnitOccupied(unit)) return 'bg-slate-700 text-white'
+  return 'bg-emerald-400 text-emerald-900'
 }
 
 const changeStatus = async (id: string, status: string) => {
@@ -107,11 +102,11 @@ const changeStatus = async (id: string, status: string) => {
           >
             <div class="px-3 py-2 border-b flex items-center justify-between">
               <span class="font-mono text-sm text-slate-800">{{ unit.room_number }}</span>
-              <span :class="['px-2 py-0.5 text-[10px] rounded-full', statusClass(unit.status)]">{{ unit.status }}</span>
+              <span :class="['px-2 py-0.5 text-[10px] rounded-full', statusClass(unit)]">{{ normalizeRoomUnitStatus(unit.status) }}</span>
             </div>
             <div class="p-2 flex flex-col gap-1">
-              <button class="text-xs bg-amber-500 hover:bg-amber-600 text-white px-2 py-1 rounded" @click="changeStatus(unit.id, 'dirty')">Mark Dirty</button>
-              <button class="text-xs bg-rose-500 hover:bg-rose-600 text-white px-2 py-1 rounded" @click="changeStatus(unit.id, 'maintenance')">Maintenance</button>
+              <button class="text-xs bg-amber-500 hover:bg-amber-600 text-white px-2 py-1 rounded" @click="changeStatus(unit.id, 'VD')">Mark Dirty</button>
+              <button class="text-xs bg-rose-500 hover:bg-rose-600 text-white px-2 py-1 rounded" @click="changeStatus(unit.id, 'OOO')">Maintenance</button>
             </div>
           </div>
           <div v-if="!(unitsByFloor[floor.id] || []).length" class="col-span-full text-sm text-slate-400 text-center py-4">Tidak ada unit pada lantai ini</div>

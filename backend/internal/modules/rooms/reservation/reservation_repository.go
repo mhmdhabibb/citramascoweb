@@ -447,7 +447,7 @@ func (r *reservationRepo) ApproveReservation(id string) error {
 			err := tx.Table("room_units").
 				Select("room_units.id").
 				Joins("LEFT JOIN floors ON floors.id = room_units.floor_id").
-				Where("room_units.room_id = ? AND room_units.status = ?", currentRes.RoomId, "available").
+				Where("room_units.room_id = ? AND LOWER(room_units.status) IN ?", currentRes.RoomId, []string{"vc", "vacant_clean", "vacant clean", "available"}).
 				Order("floors.floor_number ASC, room_units.room_number ASC").
 				First(&autoUnit).Error
 
@@ -695,6 +695,7 @@ func (r *reservationRepo) GetAvailableRoomUnits(roomId string, checkInDate time.
 	if err := q.Order("floors.floor_number ASC, room_units.room_number ASC").Find(&units).Error; err != nil {
 		return nil, err
 	}
+	unit.SyncRoomUnitStatuses(units)
 
 	bookedMap, err := r.getBookedUnitIds(checkInDate, checkOutDate, excludeReservationId)
 	if err != nil {
@@ -732,6 +733,7 @@ func (r *reservationRepo) GetAllRoomUnitsWithStatus(roomId string, checkInDate t
 	if err := q.Order("floors.floor_number ASC, room_units.room_number ASC").Find(&units).Error; err != nil {
 		return nil, err
 	}
+	unit.SyncRoomUnitStatuses(units)
 
 	bookedMap, err := r.getBookedUnitIds(checkInDate, checkOutDate, excludeReservationId)
 	if err != nil {
@@ -782,6 +784,7 @@ func (r *reservationRepo) IsRoomUnitAvailable(roomUnitId string, checkInDate tim
 	if err := r.db.Preload("RoomStatus").Where("id = ?", roomUnitId).First(&u).Error; err != nil {
 		return false, err
 	}
+	u.SyncStatusFromRoomStatus()
 	if !u.IsActive || unit.IsMaintenanceStatus(u.Status, u.RoomStatus) {
 		return false, nil
 	}
