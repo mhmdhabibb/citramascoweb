@@ -40,6 +40,14 @@ func (s *reservationService) GetById(id string) (*Reservation, error) {
 	return s.reservationRepo.GetById(id)
 }
 
+func (s *reservationService) GetCurrentByRoomUnitId(roomUnitId string) (*Reservation, error) {
+	return s.reservationRepo.GetCurrentByRoomUnitId(roomUnitId)
+}
+
+func (s *reservationService) GetCurrentByRoomNumber(roomNumber string) (*Reservation, error) {
+	return s.reservationRepo.GetCurrentByRoomNumber(roomNumber)
+}
+
 func (s *reservationService) Delete(id string) error {
 	return s.reservationRepo.Delete(id)
 }

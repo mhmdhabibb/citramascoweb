@@ -66,6 +66,31 @@ func (m *mockReservationRepo) GetById(id string) (*Reservation, error) {
 	populateTransactionSummary(&cp)
 	return &cp, nil
 }
+func (m *mockReservationRepo) GetCurrentByRoomUnitId(roomUnitId string) (*Reservation, error) {
+	for _, r := range m.reservations {
+		if r.Status == ReservationStatusCheckedIn && r.RoomUnitId != nil && *r.RoomUnitId == roomUnitId {
+			cp := *r
+			populateTransactionSummary(&cp)
+			return &cp, nil
+		}
+		for _, rm := range r.Rooms {
+			if r.Status == ReservationStatusCheckedIn && rm.RoomUnitId != nil && *rm.RoomUnitId == roomUnitId {
+				cp := *r
+				populateTransactionSummary(&cp)
+				return &cp, nil
+			}
+		}
+	}
+	return nil, errors.New("not found")
+}
+func (m *mockReservationRepo) GetCurrentByRoomNumber(roomNumber string) (*Reservation, error) {
+	for _, u := range m.roomUnits {
+		if u.RoomNumber == roomNumber {
+			return m.GetCurrentByRoomUnitId(u.Id)
+		}
+	}
+	return nil, errors.New("not found")
+}
 func (m *mockReservationRepo) Create(res *Reservation) error {
 	m.reservations[res.Id] = res
 	if len(res.Extras) > 0 {
@@ -99,9 +124,9 @@ func (m *mockReservationRepo) Delete(id string) error {
 	return nil
 }
 func (m *mockReservationRepo) GetByStatus(status string) ([]Reservation, error) { return nil, nil }
-func (m *mockReservationRepo) ApproveReservation(id string) error             { return nil }
-func (m *mockReservationRepo) CancelReservation(id string) error              { return nil }
-func (m *mockReservationRepo) RejectReservation(id string) error              { return nil }
+func (m *mockReservationRepo) ApproveReservation(id string) error               { return nil }
+func (m *mockReservationRepo) CancelReservation(id string) error                { return nil }
+func (m *mockReservationRepo) RejectReservation(id string) error                { return nil }
 func (m *mockReservationRepo) CheckAvailability(ci, co time.Time) ([]rooms.Room, error) {
 	return m.availRooms, nil
 }
@@ -235,7 +260,7 @@ func (m *mockReservationRepo) CreatePayment(p *ReservationPayment) error {
 	m.payments[p.ReservationId] = append(m.payments[p.ReservationId], *p)
 	return nil
 }
-func (m *mockReservationRepo) DeletePayment(id string) error                        { return nil }
+func (m *mockReservationRepo) DeletePayment(id string) error { return nil }
 func (m *mockReservationRepo) EnsureAccessCredential(reservationId, roomUnitId string, guestId *string, validFrom, validUntil time.Time) (*smartlock.RoomAccessCredential, error) {
 	for _, c := range m.credentials[reservationId] {
 		if c.RoomUnitId == roomUnitId && c.Status == "active" {
@@ -267,8 +292,8 @@ func (m *mockReservationRepo) RevokeReservationCredentials(reservationId string)
 func (m *mockReservationRepo) GetLogsByReservationId(id string) ([]ReservationLog, error) {
 	return nil, nil
 }
-func (m *mockReservationRepo) CreateLog(log *ReservationLog) error                  { return nil }
-func (m *mockReservationRepo) DeleteLog(id string) error                            { return nil }
+func (m *mockReservationRepo) CreateLog(log *ReservationLog) error { return nil }
+func (m *mockReservationRepo) DeleteLog(id string) error           { return nil }
 func (m *mockReservationRepo) GetItemsByReservationId(id string) ([]ReservationItem, error) {
 	return nil, nil
 }
@@ -315,11 +340,15 @@ func (m *mockRoomRepo) CountRoomsWithOfferCode(c, e string) (int64, error) { ret
 func (m *mockRoomRepo) DecrementOfferQuota(code string) error              { return nil }
 func (m *mockRoomRepo) IncrementOfferQuota(code string) error              { return nil }
 func (m *mockRoomRepo) UpdateStatus(id string, s rooms.RoomStatus) error   { return nil }
-func (m *mockRoomRepo) GetRoomRateById(id string) (*rate.RoomRate, error)  { return nil, errors.New("not found") }
+func (m *mockRoomRepo) GetRoomRateById(id string) (*rate.RoomRate, error) {
+	return nil, errors.New("not found")
+}
 func (m *mockRoomRepo) GetCategoryById(id string) (*category.Category, error) {
 	return nil, errors.New("not found")
 }
-func (m *mockRoomRepo) GetTypeById(id string) (*types.Types, error) { return nil, errors.New("not found") }
+func (m *mockRoomRepo) GetTypeById(id string) (*types.Types, error) {
+	return nil, errors.New("not found")
+}
 func (m *mockRoomRepo) GetFacilities(roomId string) ([]rooms.RoomFacility, error) {
 	return nil, nil
 }

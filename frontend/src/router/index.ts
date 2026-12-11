@@ -6,6 +6,7 @@ import RoomsView from '@/views/RoomsView.vue'
 import RoomDetailView from '@/views/RoomDetailView.vue'
 import BookingView from '@/views/BookingView.vue'
 import ContactView from '@/views/ContactView.vue'
+import ServiceRequestView from '@/views/ServiceRequestView.vue'
 import LoginView from '@/views/LoginView.vue'
 import OffersView from '@/views/OffersView.vue'
 import { useAuthStore } from '@/stores/authStore'
@@ -84,6 +85,11 @@ const router = createRouter({
           path: 'contact',
           name: 'contact',
           component: ContactView,
+        },
+        {
+          path: 'service-request',
+          name: 'service-request',
+          component: ServiceRequestView,
         },
         {
           path: 'offers',

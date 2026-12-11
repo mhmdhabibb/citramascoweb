@@ -32,6 +32,8 @@ func (m *Module) ReservationRoutes(router *gin.RouterGroup) {
 	router.GET("/reservations", m.Handler.GetAll)
 	router.GET("/reservations/availability", m.Handler.CheckAvailability)
 	router.GET("/reservations/available-units", m.Handler.GetAvailableUnits)
+	router.GET("/reservations/current-by-room-unit", m.Handler.GetCurrentByRoomUnit)
+	router.GET("/reservations/current-by-room-unit/:roomUnitId", m.Handler.GetCurrentByRoomUnit)
 	router.POST("/reservations/quote", m.Handler.CalculateQuote)
 	router.GET("/reservation/:id", m.Handler.GetById)
 

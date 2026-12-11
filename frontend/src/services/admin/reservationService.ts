@@ -11,6 +11,30 @@ export const reservationService = {
   },
 
   /**
+   * GET /api/reservations/current-by-room-unit/:roomUnitId
+   * Resolves the active checked-in reservation/guest for a physical room unit.
+   * Use this for in-room QR scans so the form always shows the current guest.
+   */
+  getCurrentByRoomUnit: async (params: { roomUnitId?: string; roomNumber?: string }): Promise<Reservation | null> => {
+    try {
+      const { roomUnitId, roomNumber } = params
+      if (roomNumber && !roomUnitId) {
+        const response = await api.get<ApiResponse<Reservation>>('/reservations/current-by-room-unit', {
+          params: { room_number: roomNumber },
+        })
+        return response.data.data ?? null
+      }
+      const response = await api.get<ApiResponse<Reservation>>(
+        `/reservations/current-by-room-unit/${roomUnitId}`,
+        roomNumber ? { params: { room_number: roomNumber } } : undefined,
+      )
+      return response.data.data ?? null
+    } catch {
+      return null
+    }
+  },
+
+  /**
    * PATCH /api/reservation/approve/:id
    */
   approve: async (id: string): Promise<string> => {

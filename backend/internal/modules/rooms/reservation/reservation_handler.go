@@ -34,6 +34,29 @@ func (h *reservationHandler) GetById(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Detail of reservation ", "data": reservation})
 }
 
+func (h *reservationHandler) GetCurrentByRoomUnit(c *gin.Context) {
+	roomUnitId := c.Param("roomUnitId")
+	if roomUnitId == "" {
+		roomUnitId = c.Query("room_unit_id")
+	}
+	roomNumber := c.Query("room_number")
+
+	var (
+		reservation *Reservation
+		err         error
+	)
+	if roomNumber != "" {
+		reservation, err = h.reservationService.GetCurrentByRoomNumber(roomNumber)
+	} else {
+		reservation, err = h.reservationService.GetCurrentByRoomUnitId(roomUnitId)
+	}
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "No active checked-in guest found for this room unit"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Current reservation retrieved successfully", "data": reservation})
+}
+
 func (h *reservationHandler) Store(c *gin.Context) {
 	var req dto.CreateReservationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

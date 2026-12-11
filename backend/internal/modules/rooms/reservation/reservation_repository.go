@@ -21,6 +21,8 @@ import (
 type ReservationRepositoryInterface interface {
 	GetAll() ([]Reservation, error)
 	GetById(id string) (*Reservation, error)
+	GetCurrentByRoomUnitId(roomUnitId string) (*Reservation, error)
+	GetCurrentByRoomNumber(roomNumber string) (*Reservation, error)
 	Create(reservation *Reservation) error
 	Update(reservation *Reservation, id string) error
 	ReplaceRooms(reservationId string, rooms []ReservationRoom) error
@@ -192,6 +194,44 @@ func (r *reservationRepo) GetById(id string) (*Reservation, error) {
 	}
 	populateTransactionSummary(&reservation)
 	return &reservation, nil
+}
+
+// GetCurrentByRoomUnitId returns the active (checked-in) reservation for a room unit.
+// It checks both the reservation's direct room_unit_id and reservation_rooms.room_unit_id.
+// This is used by the in-room QR service flow so the QR always resolves to the current guest.
+func (r *reservationRepo) GetCurrentByRoomUnitId(roomUnitId string) (*Reservation, error) {
+	if strings.TrimSpace(roomUnitId) == "" {
+		return nil, fmt.Errorf("room unit id is required")
+	}
+	var reservation Reservation
+	err := r.basePreloads(r.db).
+		Where("status = ?", ReservationStatusCheckedIn).
+		Where(
+			"room_unit_id = ? OR EXISTS (SELECT 1 FROM reservation_rooms rr WHERE rr.reservation_id = reservations.id AND rr.room_unit_id = ? AND rr.deleted_at IS NULL)",
+			roomUnitId, roomUnitId,
+		).
+		Order("actual_checkin_at DESC, checkin_date DESC, created_at DESC").
+		First(&reservation).Error
+	if err != nil {
+		return nil, err
+	}
+	populateTransactionSummary(&reservation)
+	return &reservation, nil
+}
+
+func (r *reservationRepo) GetCurrentByRoomNumber(roomNumber string) (*Reservation, error) {
+	roomNumber = strings.TrimSpace(roomNumber)
+	if roomNumber == "" {
+		return nil, fmt.Errorf("room number is required")
+	}
+	var roomUnitID string
+	if err := r.db.Table("room_units").Select("id").Where("room_number = ? AND deleted_at IS NULL", roomNumber).Limit(1).Scan(&roomUnitID).Error; err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(roomUnitID) == "" {
+		return nil, fmt.Errorf("room unit not found")
+	}
+	return r.GetCurrentByRoomUnitId(roomUnitID)
 }
 
 func (r *reservationRepo) Create(reservation *Reservation) error {
