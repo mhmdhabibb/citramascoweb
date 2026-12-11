@@ -6,7 +6,6 @@ import (
 	"citramascoweb-backend/pkg/utils"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -47,15 +46,42 @@ func normalizeRoomStatus(raw string) (RoomStatus, error) {
 	}
 }
 
+func collectPhotoUrls(primary string, extra []string) []string {
+	urls := make([]string, 0, len(extra)+1)
+	if primary != "" {
+		urls = append(urls, primary)
+	}
+	for _, u := range extra {
+		u = strings.TrimSpace(u)
+		if u != "" && u != primary {
+			urls = append(urls, u)
+		}
+	}
+	return urls
+}
+
+func buildRoomPhotos(roomId string, urls []string, existingCount int, now time.Time) []RoomPhoto {
+	photos := make([]RoomPhoto, 0, len(urls))
+	for i, u := range urls {
+		photos = append(photos, RoomPhoto{
+			Id:        uuid.New().String(),
+			RoomId:    roomId,
+			ImageUrl:  u,
+			IsPrimary: existingCount == 0 && i == 0,
+			SortOrder: existingCount + i,
+			CreatedAt: now,
+		})
+	}
+	return photos
+}
+
 func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 	now := time.Now()
-
 	code, err := utils.GenerateRandomNumberCode(6)
 	if err != nil {
 		return nil, err
 	}
 
-	// Resolve pricing from RoomRate if room_rate_id is provided
 	price := req.Price
 	weekendPrice := req.WeekendPrice
 	baseRate := float64(req.Price)
@@ -76,7 +102,6 @@ func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 		return nil, errors.New("room_rate_id or positive price is required")
 	}
 
-	// Adult & Child capacities
 	adultCap := req.AdultCapacity
 	if adultCap <= 0 {
 		adultCap = req.Capacity
@@ -99,7 +124,6 @@ func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 		return nil, err
 	}
 
-	// Auto-generate room name from Category + Type if omitted (matching Add Room modal)
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		var parts []string
@@ -116,21 +140,10 @@ func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 		}
 	}
 
-	// Collect photos (up to MaxRoomPhotos = 10)
-	photoUrls := make([]string, 0, len(req.PhotoUrls)+1)
-	if req.Image != "" {
-		photoUrls = append(photoUrls, req.Image)
-	}
-	for _, u := range req.PhotoUrls {
-		u = strings.TrimSpace(u)
-		if u != "" && u != req.Image {
-			photoUrls = append(photoUrls, u)
-		}
-	}
+	photoUrls := collectPhotoUrls(req.Image, req.PhotoUrls)
 	if len(photoUrls) > MaxRoomPhotos {
 		return nil, fmt.Errorf("maximum %d room photos allowed", MaxRoomPhotos)
 	}
-
 	primaryImg := ""
 	if len(photoUrls) > 0 {
 		primaryImg = photoUrls[0]
@@ -165,25 +178,13 @@ func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 	if err := s.roomRepo.Create(newRoom); err != nil {
 		return nil, err
 	}
-
 	if len(req.FacilityIds) > 0 {
 		if err := s.roomRepo.SyncFacilities(roomId, req.FacilityIds); err != nil {
 			return nil, err
 		}
 	}
-
 	if len(photoUrls) > 0 {
-		photos := make([]RoomPhoto, 0, len(photoUrls))
-		for idx, url := range photoUrls {
-			photos = append(photos, RoomPhoto{
-				Id:        uuid.New().String(),
-				RoomId:    roomId,
-				ImageUrl:  url,
-				IsPrimary: idx == 0,
-				SortOrder: idx,
-				CreatedAt: now,
-			})
-		}
+		photos := buildRoomPhotos(roomId, photoUrls, 0, now)
 		if err := s.roomRepo.AddPhotos(roomId, photos); err != nil {
 			return nil, err
 		}
@@ -272,41 +273,19 @@ func (s *roomService) Update(id string, req *dto.UpdateRoomRequest) (*Room, erro
 	if err := s.roomRepo.Update(room, id); err != nil {
 		return nil, err
 	}
-
 	if req.FacilityIds != nil {
 		if err := s.roomRepo.SyncFacilities(id, req.FacilityIds); err != nil {
 			return nil, err
 		}
 	}
 
-	// Append newly uploaded photos (respecting MaxRoomPhotos = 10)
-	var newUrls []string
-	if req.Image != "" {
-		newUrls = append(newUrls, req.Image)
-	}
-	for _, u := range req.PhotoUrls {
-		u = strings.TrimSpace(u)
-		if u != "" && u != req.Image {
-			newUrls = append(newUrls, u)
-		}
-	}
+	newUrls := collectPhotoUrls(req.Image, req.PhotoUrls)
 	if len(newUrls) > 0 {
 		existing, _ := s.roomRepo.GetPhotos(id)
 		if len(existing)+len(newUrls) > MaxRoomPhotos {
 			return nil, fmt.Errorf("maximum %d room photos allowed (currently %d)", MaxRoomPhotos, len(existing))
 		}
-		now := time.Now()
-		toAdd := make([]RoomPhoto, 0, len(newUrls))
-		for i, u := range newUrls {
-			toAdd = append(toAdd, RoomPhoto{
-				Id:        uuid.New().String(),
-				RoomId:    id,
-				ImageUrl:  u,
-				IsPrimary: len(existing) == 0 && i == 0,
-				SortOrder: len(existing) + i,
-				CreatedAt: now,
-			})
-		}
+		toAdd := buildRoomPhotos(id, newUrls, len(existing), time.Now())
 		if err := s.roomRepo.AddPhotos(id, toAdd); err != nil {
 			return nil, err
 		}
@@ -315,111 +294,6 @@ func (s *roomService) Update(id string, req *dto.UpdateRoomRequest) (*Room, erro
 	return s.roomRepo.GetById(id)
 }
 
-func (s *roomService) SyncFacilities(roomId string, facilityIds []string) ([]RoomFacility, error) {
-	if _, err := s.roomRepo.GetById(roomId); err != nil {
-		return nil, err
-	}
-	if err := s.roomRepo.SyncFacilities(roomId, facilityIds); err != nil {
-		return nil, err
-	}
-	return s.roomRepo.GetFacilities(roomId)
-}
-
-func (s *roomService) GetFacilities(roomId string) ([]RoomFacility, error) {
-	return s.roomRepo.GetFacilities(roomId)
-}
-
-func (s *roomService) GetPhotos(roomId string) ([]RoomPhoto, error) {
-	return s.roomRepo.GetPhotos(roomId)
-}
-
-func (s *roomService) AddPhotos(roomId string, urls []string) ([]RoomPhoto, error) {
-	if _, err := s.roomRepo.GetById(roomId); err != nil {
-		return nil, err
-	}
-	existing, err := s.roomRepo.GetPhotos(roomId)
-	if err != nil {
-		return nil, err
-	}
-	if len(existing)+len(urls) > MaxRoomPhotos {
-		return nil, fmt.Errorf("maximum %d room photos allowed (currently %d)", MaxRoomPhotos, len(existing))
-	}
-	now := time.Now()
-	toAdd := make([]RoomPhoto, 0, len(urls))
-	for i, u := range urls {
-		u = strings.TrimSpace(u)
-		if u == "" {
-			continue
-		}
-		toAdd = append(toAdd, RoomPhoto{
-			Id:        uuid.New().String(),
-			RoomId:    roomId,
-			ImageUrl:  u,
-			IsPrimary: len(existing) == 0 && i == 0,
-			SortOrder: len(existing) + i,
-			CreatedAt: now,
-		})
-	}
-	if err := s.roomRepo.AddPhotos(roomId, toAdd); err != nil {
-		return nil, err
-	}
-	return s.roomRepo.GetPhotos(roomId)
-}
-
-func (s *roomService) DeletePhoto(roomId, photoId string) error {
-	return s.roomRepo.DeletePhoto(roomId, photoId)
-}
-
-func (s *roomService) SetPrimaryPhoto(roomId, photoId string) error {
-	return s.roomRepo.SetPrimaryPhoto(roomId, photoId)
-}
-
 func (s *roomService) Delete(id string) error {
 	return s.roomRepo.Delete(id)
-}
-
-func (s *roomService) FilerByCategory(categoryId string) ([]Room, error) {
-	return s.roomRepo.FilerByCategory(categoryId)
-}
-
-func (s *roomRepo) _unused() {}
-
-func (s *roomService) FilterByType(typeId string) ([]Room, error) {
-	return s.roomRepo.FilterByType(typeId)
-}
-
-func (s *roomService) Filter(status, availabilityStatus string, checkinDate, checkoutDate time.Time) ([]Room, error) {
-	return s.roomRepo.Filter(status, availabilityStatus, checkinDate, checkoutDate)
-}
-
-func (s *roomService) UpdateStatus(id string, statusStr string) error {
-	log.Printf("[DEBUG][ROOM-SERVICE] Memproses request perubahan status kamar ID: %s, Payload: '%s'", id, statusStr)
-
-	targetStatus, err := normalizeRoomStatus(statusStr)
-	if err != nil {
-		log.Printf("[WARN][ROOM-SERVICE] Payload status tidak dikenal: '%s'", statusStr)
-		return fmt.Errorf("status fisik kamar '%s' tidak valid", statusStr)
-	}
-
-	room, err := s.roomRepo.GetById(id)
-	if err != nil {
-		log.Printf("[ERROR][ROOM-SERVICE] Kamar dengan ID %s tidak ditemukan di sistem", id)
-		return fmt.Errorf("unit kamar tidak ditemukan: %v", err)
-	}
-
-	oldStatus := room.Status
-	log.Printf("[DEBUG][ROOM-SERVICE] Kamar '%s' ditemukan. Mengubah status lama '%s' -> '%s'", room.Code, oldStatus, targetStatus)
-	if err := s.roomRepo.UpdateStatus(id, targetStatus); err != nil {
-		return err
-	}
-
-	if s.notifService != nil {
-		if targetStatus == RoomStatusDirty {
-			_ = s.notifService.NotifyDirtyRoom(room.Name, room.Code, room.Id)
-		} else if (targetStatus == RoomStatusActive) && (oldStatus == RoomStatusDirty) {
-			_ = s.notifService.NotifyRoomCleaned(room.Name, room.Code, room.Id)
-		}
-	}
-
-	return nil
 }

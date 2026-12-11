@@ -15,62 +15,6 @@ func NewPaymentHandler(service PaymentService) *PaymentHandler {
 	return &PaymentHandler{service: service}
 }
 
-// ---------------------------------------------------------------------------
-// Payment Methods Handlers
-// ---------------------------------------------------------------------------
-
-func (h *PaymentHandler) GetPaymentMethods(c *gin.Context) {
-	activeOnly := c.Query("active_only") == "true"
-	data, err := h.service.GetPaymentMethods(activeOnly)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
-}
-
-func (h *PaymentHandler) CreatePaymentMethod(c *gin.Context) {
-	var req CreatePaymentMethodRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-		return
-	}
-	data, err := h.service.CreatePaymentMethod(&req)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Payment method created", "data": data})
-}
-
-func (h *PaymentHandler) UpdatePaymentMethod(c *gin.Context) {
-	id := c.Param("id")
-	var req UpdatePaymentMethodRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-		return
-	}
-	data, err := h.service.UpdatePaymentMethod(id, &req)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Payment method updated", "data": data})
-}
-
-func (h *PaymentHandler) DeletePaymentMethod(c *gin.Context) {
-	id := c.Param("id")
-	if err := h.service.DeletePaymentMethod(id); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Payment method deleted"})
-}
-
-// ---------------------------------------------------------------------------
-// Payments Handlers
-// ---------------------------------------------------------------------------
-
 func (h *PaymentHandler) GetPayments(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
@@ -105,8 +49,7 @@ func (h *PaymentHandler) GetPayments(c *gin.Context) {
 }
 
 func (h *PaymentHandler) GetPaymentById(c *gin.Context) {
-	id := c.Param("id")
-	data, err := h.service.GetPaymentById(id)
+	data, err := h.service.GetPaymentById(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
 		return
@@ -115,8 +58,7 @@ func (h *PaymentHandler) GetPaymentById(c *gin.Context) {
 }
 
 func (h *PaymentHandler) GetReservationPayments(c *gin.Context) {
-	reservationId := c.Param("reservationId")
-	data, err := h.service.GetReservationPayments(reservationId)
+	data, err := h.service.GetReservationPayments(c.Param("reservationId"))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
 		return
@@ -125,9 +67,7 @@ func (h *PaymentHandler) GetReservationPayments(c *gin.Context) {
 }
 
 func (h *PaymentHandler) GetSummaryStats(c *gin.Context) {
-	startDate := c.Query("start_date")
-	endDate := c.Query("end_date")
-	data, err := h.service.GetSummaryStats(startDate, endDate)
+	data, err := h.service.GetSummaryStats(c.Query("start_date"), c.Query("end_date"))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
@@ -141,8 +81,7 @@ func (h *PaymentHandler) CreatePayment(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	userId := c.GetString("user_id")
-	data, err := h.service.CreatePayment(&req, userId)
+	data, err := h.service.CreatePayment(&req, c.GetString("user_id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
@@ -151,14 +90,12 @@ func (h *PaymentHandler) CreatePayment(c *gin.Context) {
 }
 
 func (h *PaymentHandler) VerifyPayment(c *gin.Context) {
-	id := c.Param("id")
 	var req VerifyPaymentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	userId := c.GetString("user_id")
-	data, err := h.service.VerifyPayment(id, userId, &req)
+	data, err := h.service.VerifyPayment(c.Param("id"), c.GetString("user_id"), &req)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
@@ -167,14 +104,12 @@ func (h *PaymentHandler) VerifyPayment(c *gin.Context) {
 }
 
 func (h *PaymentHandler) RefundPayment(c *gin.Context) {
-	id := c.Param("id")
 	var req RefundPaymentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	userId := c.GetString("user_id")
-	data, err := h.service.RefundPayment(id, userId, &req)
+	data, err := h.service.RefundPayment(c.Param("id"), c.GetString("user_id"), &req)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
@@ -183,8 +118,7 @@ func (h *PaymentHandler) RefundPayment(c *gin.Context) {
 }
 
 func (h *PaymentHandler) DeletePayment(c *gin.Context) {
-	id := c.Param("id")
-	if err := h.service.DeletePayment(id); err != nil {
+	if err := h.service.DeletePayment(c.Param("id")); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
