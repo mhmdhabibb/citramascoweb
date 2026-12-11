@@ -1,6 +1,7 @@
 package sla
 
 import (
+	"citramascoweb-backend/internal/modules/rooms/unit"
 	"errors"
 
 	"gorm.io/gorm"
@@ -24,6 +25,9 @@ type SLARepository interface {
 	// Performance Snapshot
 	FindPerformanceSnapshots(startDate, endDate string) ([]StaffSLAPerformanceDaily, error)
 	SavePerformanceSnapshot(snap *StaffSLAPerformanceDaily) error
+
+	// Room unit status sync
+	MarkRoomUnitVacantClean(roomUnitId string) error
 }
 
 type slaRepository struct {
@@ -130,4 +134,8 @@ func (r *slaRepository) FindPerformanceSnapshots(startDate, endDate string) ([]S
 
 func (r *slaRepository) SavePerformanceSnapshot(snap *StaffSLAPerformanceDaily) error {
 	return r.db.Save(snap).Error
+}
+
+func (r *slaRepository) MarkRoomUnitVacantClean(roomUnitId string) error {
+	return unit.SyncRoomUnitStatus(r.db, roomUnitId, unit.StatusVacantClean)
 }

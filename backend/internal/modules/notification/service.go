@@ -95,7 +95,7 @@ func (s *NotificationService) NotifyRoomCleaned(roomName, roomCode, roomId strin
 	}
 
 	title := "✨ Kamar Selesai Dibersihkan"
-	msg := fmt.Sprintf("Kamar %s (%s) telah selesai dibersihkan oleh Housekeeping dan status kembali Available.", roomName, roomCode)
+	msg := fmt.Sprintf("Kamar %s (%s) telah selesai dibersihkan oleh Housekeeping dan status kembali Vacant Clean.", roomName, roomCode)
 
 	items := make([]Notification, 0, len(ids))
 	for _, uid := range ids {
@@ -118,7 +118,65 @@ func (s *NotificationService) NotifyRoomCleaned(roomName, roomCode, roomId strin
 			_ = SendFCMPush(tokens, title, msg, map[string]interface{}{
 				"type":    "room_cleaned",
 				"room_id": roomId,
-				"status":  "available",
+				"status":  "vacant_clean",
+			})
+		}
+	}()
+
+	return nil
+}
+
+// NotifyHousekeepingAssigned sends targeted notifications to the selected housekeeping staff assigned to clean a dirty room.
+func (s *NotificationService) NotifyHousekeepingAssigned(userIds []string, roomNumber, roomUnitId, taskId, shiftName string) error {
+	if len(userIds) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	uniqueIds := make([]string, 0, len(userIds))
+	for _, uid := range userIds {
+		if uid != "" && !seen[uid] {
+			seen[uid] = true
+			uniqueIds = append(uniqueIds, uid)
+		}
+	}
+	if len(uniqueIds) == 0 {
+		return nil
+	}
+
+	title := fmt.Sprintf("🧹 Tugas Bersihkan Room %s", roomNumber)
+	msg := fmt.Sprintf("Anda ditugaskan membersihkan Room %s", roomNumber)
+	if shiftName != "" {
+		msg = fmt.Sprintf("Anda (%s) ditugaskan membersihkan Room %s.", shiftName, roomNumber)
+	}
+
+	refId := taskId
+	if refId == "" {
+		refId = roomUnitId
+	}
+
+	items := make([]Notification, 0, len(uniqueIds))
+	for _, uid := range uniqueIds {
+		items = append(items, Notification{
+			Id:          uuid.New().String(),
+			UserId:      uid,
+			Type:        "hk_assignment",
+			Title:       title,
+			Message:     msg,
+			ReferenceId: refId,
+			IsRead:      false,
+		})
+	}
+	_ = s.repo.CreateMany(items)
+
+	go func() {
+		tokens, err := s.repo.GetDeviceTokensByUserIds(uniqueIds)
+		if err == nil && len(tokens) > 0 {
+			_ = SendFCMPush(tokens, title, msg, map[string]interface{}{
+				"type":         "hk_assignment",
+				"task_id":      taskId,
+				"room_unit_id": roomUnitId,
+				"room_number":  roomNumber,
+				"shift_name":   shiftName,
 			})
 		}
 	}()

@@ -34,6 +34,7 @@ type ReservationRepositoryInterface interface {
 	CheckAvailability(checkInDate time.Time, checkOutDate time.Time) ([]rooms.Room, error)
 	GetAvailableRoomUnits(roomId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) ([]unit.RoomUnit, error)
 	GetAllRoomUnitsWithStatus(roomId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) ([]unit.RoomUnit, error)
+	GetRoomUnitById(id string) (*unit.RoomUnit, error)
 	IsRoomUnitAvailable(roomUnitId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) (bool, error)
 	CheckIn(id string, roomId string, userId string) error
 	CheckOut(id string, roomId string, userId string) error
@@ -298,20 +299,37 @@ func (r *reservationRepo) lockAssignedUnitsIfActive(tx *gorm.DB, res *Reservatio
 		return
 	}
 
-	targetUnitStatus := "reserved"
+	targetUnitStatus := unit.StatusReserved
 	if res.Status == ReservationStatusCheckedIn {
-		targetUnitStatus = "occupied"
+		targetUnitStatus = unit.StatusOccupied
 	}
 
 	seen := make(map[string]bool)
+	lockUnit := func(uid string) {
+		if uid == "" || seen[uid] {
+			return
+		}
+		seen[uid] = true
+		var u unit.RoomUnit
+		if err := tx.Preload("RoomStatus").Where("id = ?", uid).First(&u).Error; err != nil {
+			return
+		}
+		if res.Status != ReservationStatusCheckedIn {
+			// Do not overwrite dirty, maintenance, or occupied units with "reserved"
+			if unit.IsDirtyStatus(u.Status, u.RoomStatus) || unit.IsMaintenanceStatus(u.Status, u.RoomStatus) || unit.IsOccupiedStatus(u.Status, u.RoomStatus) {
+				return
+			}
+		}
+		_ = unit.SyncRoomUnitStatus(tx, uid, targetUnitStatus)
+	}
+
 	for _, rm := range res.Rooms {
-		if rm.RoomUnitId != nil && *rm.RoomUnitId != "" && !seen[*rm.RoomUnitId] {
-			seen[*rm.RoomUnitId] = true
-			tx.Table("room_units").Where("id = ?", *rm.RoomUnitId).Update("status", targetUnitStatus)
+		if rm.RoomUnitId != nil {
+			lockUnit(*rm.RoomUnitId)
 		}
 	}
-	if res.RoomUnitId != nil && *res.RoomUnitId != "" && !seen[*res.RoomUnitId] {
-		tx.Table("room_units").Where("id = ?", *res.RoomUnitId).Update("status", targetUnitStatus)
+	if res.RoomUnitId != nil {
+		lockUnit(*res.RoomUnitId)
 	}
 }
 
@@ -459,12 +477,44 @@ func (r *reservationRepo) ApproveReservation(id string) error {
 }
 
 func (r *reservationRepo) releaseAssignedUnits(tx *gorm.DB, currentRes *Reservation) {
-	if currentRes.RoomUnitId != nil && *currentRes.RoomUnitId != "" {
-		tx.Table("room_units").Where("id = ?", *currentRes.RoomUnitId).Update("status", "available")
+	seen := make(map[string]bool)
+	releaseUnit := func(uid string) {
+		if uid == "" || seen[uid] {
+			return
+		}
+		seen[uid] = true
+		var u unit.RoomUnit
+		if err := tx.Preload("RoomStatus").Where("id = ?", uid).First(&u).Error; err != nil {
+			return
+		}
+		// Never overwrite dirty or maintenance units when cancelling/rejecting
+		if unit.IsDirtyStatus(u.Status, u.RoomStatus) || unit.IsMaintenanceStatus(u.Status, u.RoomStatus) {
+			return
+		}
+		if strings.EqualFold(strings.TrimSpace(u.Status), unit.StatusReserved) || unit.IsOccupiedStatus(u.Status, u.RoomStatus) {
+			_ = unit.SyncRoomUnitStatus(tx, uid, unit.StatusVacantClean)
+		}
+	}
+	if currentRes.RoomUnitId != nil {
+		releaseUnit(*currentRes.RoomUnitId)
 	}
 	for _, rm := range currentRes.Rooms {
-		if rm.RoomUnitId != nil && *rm.RoomUnitId != "" {
-			tx.Table("room_units").Where("id = ?", *rm.RoomUnitId).Update("status", "available")
+		if rm.RoomUnitId != nil {
+			releaseUnit(*rm.RoomUnitId)
+		}
+	}
+}
+
+func (r *reservationRepo) markAssignedUnitsDirty(tx *gorm.DB, currentRes *Reservation) {
+	seen := make(map[string]bool)
+	if currentRes.RoomUnitId != nil && *currentRes.RoomUnitId != "" {
+		seen[*currentRes.RoomUnitId] = true
+		_ = unit.SyncRoomUnitStatus(tx, *currentRes.RoomUnitId, unit.StatusDirty)
+	}
+	for _, rm := range currentRes.Rooms {
+		if rm.RoomUnitId != nil && *rm.RoomUnitId != "" && !seen[*rm.RoomUnitId] {
+			seen[*rm.RoomUnitId] = true
+			_ = unit.SyncRoomUnitStatus(tx, *rm.RoomUnitId, unit.StatusDirty)
 		}
 	}
 }
@@ -612,6 +662,26 @@ func (r *reservationRepo) getBookedUnitIds(checkInDate time.Time, checkOutDate t
 	return booked, nil
 }
 
+func isCheckInTodayOrPastWIB(checkInDate time.Time) bool {
+	if checkInDate.IsZero() {
+		return true
+	}
+	loc := time.FixedZone("WIB", 7*3600)
+	now := time.Now().In(loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	ci := checkInDate.In(loc)
+	ciDay := time.Date(ci.Year(), ci.Month(), ci.Day(), 0, 0, 0, 0, loc)
+	return !ciDay.After(today)
+}
+
+func (r *reservationRepo) GetRoomUnitById(id string) (*unit.RoomUnit, error) {
+	var u unit.RoomUnit
+	if err := r.db.Preload("RoomStatus").Preload("Floor").Where("id = ?", id).First(&u).Error; err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
 func (r *reservationRepo) GetAvailableRoomUnits(roomId string, checkInDate time.Time, checkOutDate time.Time, excludeReservationId string) ([]unit.RoomUnit, error) {
 	var units []unit.RoomUnit
 	q := r.db.Model(&unit.RoomUnit{}).
@@ -631,8 +701,15 @@ func (r *reservationRepo) GetAvailableRoomUnits(roomId string, checkInDate time.
 		return nil, err
 	}
 
+	checkInNow := isCheckInTodayOrPastWIB(checkInDate)
 	available := make([]unit.RoomUnit, 0, len(units))
 	for _, u := range units {
+		if unit.IsMaintenanceStatus(u.Status, u.RoomStatus) {
+			continue
+		}
+		if checkInNow && (unit.IsDirtyStatus(u.Status, u.RoomStatus) || unit.IsOccupiedStatus(u.Status, u.RoomStatus)) {
+			continue
+		}
 		if !bookedMap[u.Id] {
 			u.IsAvailable = true
 			u.AvailabilityStatus = "available"
@@ -661,31 +738,33 @@ func (r *reservationRepo) GetAllRoomUnitsWithStatus(roomId string, checkInDate t
 		return nil, err
 	}
 
+	checkInNow := isCheckInTodayOrPastWIB(checkInDate)
 	for i := range units {
-		stLower := strings.ToLower(strings.TrimSpace(units[i].Status))
-		opStatus := "Ready"
-		if units[i].RoomStatus != nil && units[i].RoomStatus.Name != "" {
-			opStatus = units[i].RoomStatus.Name
-		} else if stLower == "dirty" || stLower == "vd" || stLower == "od" {
-			opStatus = "Dirty"
-		} else if stLower == "maintenance" || stLower == "ooo" || stLower == "oos" {
-			opStatus = "Maintenance"
-		}
-		units[i].OperationalStatus = opStatus
+		units[i].OperationalStatus = unit.ResolveOperationalStatus(units[i].Status, units[i].RoomStatus)
 
-		if stLower == "maintenance" || stLower == "ooo" || stLower == "oos" {
+		if unit.IsMaintenanceStatus(units[i].Status, units[i].RoomStatus) {
 			units[i].IsAvailable = false
 			units[i].AvailabilityStatus = "maintenance"
+			continue
+		}
+		if unit.IsDirtyStatus(units[i].Status, units[i].RoomStatus) && checkInNow {
+			units[i].IsAvailable = false
+			units[i].AvailabilityStatus = "dirty"
 			continue
 		}
 		if bookedMap[units[i].Id] {
 			units[i].IsAvailable = false
 			units[i].AvailabilityStatus = "reserved"
-			if stLower == "occupied" {
+			if unit.IsOccupiedStatus(units[i].Status, units[i].RoomStatus) {
 				units[i].AvailabilityStatus = "occupied"
 			} else {
 				units[i].Status = "reserved"
 			}
+			continue
+		}
+		if checkInNow && unit.IsOccupiedStatus(units[i].Status, units[i].RoomStatus) {
+			units[i].IsAvailable = false
+			units[i].AvailabilityStatus = "occupied"
 			continue
 		}
 		units[i].IsAvailable = true
@@ -700,11 +779,10 @@ func (r *reservationRepo) IsRoomUnitAvailable(roomUnitId string, checkInDate tim
 		return true, nil
 	}
 	var u unit.RoomUnit
-	if err := r.db.Where("id = ?", roomUnitId).First(&u).Error; err != nil {
+	if err := r.db.Preload("RoomStatus").Where("id = ?", roomUnitId).First(&u).Error; err != nil {
 		return false, err
 	}
-	statusLower := u.Status
-	if !u.IsActive || statusLower == "maintenance" || statusLower == "ooo" || statusLower == "oos" || statusLower == "OOO" || statusLower == "OOS" {
+	if !u.IsActive || unit.IsMaintenanceStatus(u.Status, u.RoomStatus) {
 		return false, nil
 	}
 	bookedMap, err := r.getBookedUnitIds(checkInDate, checkOutDate, excludeReservationId)
@@ -725,22 +803,78 @@ func (r *reservationRepo) CheckIn(id string, roomId string, userId string) error
 			return err
 		}
 
-		assignedUnitId := currentRes.RoomUnitId
-
-		// Auto-assign physical unit sequentially if not yet assigned
-		if assignedUnitId == nil || *assignedUnitId == "" {
-			var autoUnit struct {
-				Id string
+		unitIds := make([]string, 0)
+		seenUnits := make(map[string]bool)
+		addUnit := func(uid *string) {
+			if uid != nil && *uid != "" && !seenUnits[*uid] {
+				seenUnits[*uid] = true
+				unitIds = append(unitIds, *uid)
 			}
-			err := tx.Table("room_units").
-				Select("room_units.id").
-				Joins("LEFT JOIN floors ON floors.id = room_units.floor_id").
-				Where("room_units.room_id = ? AND room_units.status = ?", roomId, "available").
-				Order("floors.floor_number ASC, room_units.room_number ASC").
-				First(&autoUnit).Error
+		}
+		addUnit(currentRes.RoomUnitId)
+		for _, rm := range currentRes.Rooms {
+			addUnit(rm.RoomUnitId)
+		}
 
-			if err == nil && autoUnit.Id != "" {
-				assignedUnitId = &autoUnit.Id
+		var assignedUnitId *string
+		if len(unitIds) > 0 {
+			uId := unitIds[0]
+			assignedUnitId = &uId
+		} else {
+			// Auto-assign physical clean unbooked unit sequentially if not yet assigned
+			var cleanUnits []unit.RoomUnit
+			err := tx.Model(&unit.RoomUnit{}).
+				Joins("LEFT JOIN floors ON floors.id = room_units.floor_id").
+				Where("room_units.room_id = ? AND room_units.is_active = ? AND LOWER(room_units.status) IN ?", roomId, true, []string{"available", "vc", "vacant_clean", "vacant clean"}).
+				Order("floors.floor_number ASC, room_units.room_number ASC").
+				Find(&cleanUnits).Error
+
+			if err == nil && len(cleanUnits) > 0 {
+				var ci, co time.Time
+				if currentRes.CheckinDate != nil {
+					ci = time.Time(*currentRes.CheckinDate)
+				}
+				if currentRes.CheckoutDate != nil {
+					co = time.Time(*currentRes.CheckoutDate)
+				}
+				bookedMap, _ := r.getBookedUnitIds(ci, co, id)
+				for _, cu := range cleanUnits {
+					if !bookedMap[cu.Id] {
+						uId := cu.Id
+						assignedUnitId = &uId
+						unitIds = append(unitIds, uId)
+						seenUnits[uId] = true
+						break
+					}
+				}
+			}
+
+			if len(unitIds) == 0 {
+				var dirtyCount int64
+				tx.Table("room_units").
+					Where("room_id = ? AND is_active = ? AND LOWER(status) IN ?", roomId, true, []string{"dirty", "vd", "od", "vacant_dirty", "vacant dirty", "occupied_dirty"}).
+					Count(&dirtyCount)
+				if dirtyCount > 0 {
+					return fmt.Errorf("this room can't be used when the room is dirty")
+				}
+				return fmt.Errorf("no clean available room unit found for check-in")
+			}
+		}
+
+		// Validate every target room unit before allowing check-in
+		for _, uid := range unitIds {
+			var u unit.RoomUnit
+			if err := tx.Preload("RoomStatus").Where("id = ?", uid).First(&u).Error; err != nil {
+				return fmt.Errorf("assigned room unit not found: %w", err)
+			}
+			if unit.IsDirtyStatus(u.Status, u.RoomStatus) {
+				return fmt.Errorf("this room can't be used when the room is dirty (Room %s)", u.RoomNumber)
+			}
+			if !u.IsActive || unit.IsMaintenanceStatus(u.Status, u.RoomStatus) {
+				return fmt.Errorf("room %s can't be used while under maintenance", u.RoomNumber)
+			}
+			if unit.IsOccupiedStatus(u.Status, u.RoomStatus) {
+				return fmt.Errorf("room %s is currently occupied", u.RoomNumber)
 			}
 		}
 
@@ -776,14 +910,14 @@ func (r *reservationRepo) CheckIn(id string, roomId string, userId string) error
 			return err
 		}
 
-		// Mark primary & multi-room units occupied
-		if assignedUnitId != nil && *assignedUnitId != "" {
-			tx.Table("room_units").Where("id = ?", *assignedUnitId).Update("status", "occupied")
+		// Mark all assigned units Occupied
+		for _, uid := range unitIds {
+			if err := unit.SyncRoomUnitStatus(tx, uid, unit.StatusOccupied); err != nil {
+				return err
+			}
 		}
 		for i, rm := range currentRes.Rooms {
-			if rm.RoomUnitId != nil && *rm.RoomUnitId != "" {
-				tx.Table("room_units").Where("id = ?", *rm.RoomUnitId).Update("status", "occupied")
-			} else if i == 0 && assignedUnitId != nil && *assignedUnitId != "" {
+			if (rm.RoomUnitId == nil || *rm.RoomUnitId == "") && i == 0 && assignedUnitId != nil && *assignedUnitId != "" {
 				tx.Model(&ReservationRoom{}).Where("id = ?", rm.Id).Update("room_unit_id", *assignedUnitId)
 			}
 		}
@@ -801,7 +935,7 @@ func (r *reservationRepo) CheckOut(id string, roomId string, userId string) erro
 
 		var currentRes Reservation
 		if err := tx.Preload("Rooms").Where("id = ?", id).First(&currentRes).Error; err == nil {
-			r.releaseAssignedUnits(tx, &currentRes)
+			r.markAssignedUnitsDirty(tx, &currentRes)
 		}
 
 		if err := tx.Model(&Reservation{}).Where("id = ?", id).Updates(map[string]interface{}{
@@ -821,7 +955,7 @@ func (r *reservationRepo) CheckOut(id string, roomId string, userId string) erro
 			ReservationId: id,
 			Action:        "check_out",
 			Timestamp:     now,
-			Notes:         "Guest Check-out",
+			Notes:         "Guest Check-out - Room marked Dirty",
 			HandledById:   handledById,
 			CreatedAt:     now,
 		}
@@ -829,7 +963,7 @@ func (r *reservationRepo) CheckOut(id string, roomId string, userId string) erro
 			return err
 		}
 
-		if err := tx.Table("rooms").Where("id = ?", roomId).Update("status", "Available").Error; err != nil {
+		if err := tx.Table("rooms").Where("id = ?", roomId).Update("status", "active").Error; err != nil {
 			return err
 		}
 		return nil

@@ -11,6 +11,7 @@ import (
 	"citramascoweb-backend/internal/modules/facility"
 	"citramascoweb-backend/internal/modules/finance"
 	"citramascoweb-backend/internal/modules/guest"
+	"citramascoweb-backend/internal/modules/housekeeping"
 	"citramascoweb-backend/internal/modules/inventory"
 	"citramascoweb-backend/internal/modules/monitoring"
 	"citramascoweb-backend/internal/modules/notification"
@@ -64,6 +65,7 @@ func main() {
 		&reservation.Reservation{}, &reservation.ReservationRoom{}, &reservation.ReservationGuest{}, &reservation.ReservationExtra{}, &reservation.ReservationPayment{}, &reservation.ReservationItem{}, &reservation.ReservationLog{},
 		&smartlock.RoomAccessCredential{}, &smartlock.RoomAccessLog{},
 		&sla.SLAPolicy{}, &sla.OperationalTask{}, &sla.StaffSLAPerformanceDaily{},
+		&housekeeping.HousekeepingTask{}, &housekeeping.HousekeepingTaskAssignee{},
 		&pricing.CalendarSeason{}, &pricing.DailyRoomRate{}, &pricing.DailyMarketSnapshot{}, &pricing.CompetitorRate{}, &pricing.MarketEvent{}, &pricing.MonthlyKPISummary{},
 		&inventory.InventoryItem{}, &inventory.InventoryTransaction{}, &inventory.InventoryStockTake{},
 		&service_request.ServiceRequest{},
@@ -110,6 +112,7 @@ func main() {
 	facilityModule := facility.NewFacilityModule(db)
 	smartLockModule := smartlock.NewSmartLockModule(db)
 	slaModule := sla.NewSLAModule(db)
+	housekeepingModule := housekeeping.NewHousekeepingModule(db)
 	pricingModule := pricing.NewPricingModule(db)
 	auditModule := audit.NewAuditModule(db)
 	paymentMethodModule := payment_method.NewPaymentMethodModule(db)
@@ -139,6 +142,7 @@ func main() {
 	facilityModule.RegisterRoutes(api)
 	smartLockModule.RegisterRoutes(api)
 	slaModule.RegisterRoutes(api)
+	housekeepingModule.RegisterRoutes(api)
 	pricingModule.RegisterRoutes(api)
 	auditModule.RegisterRoutes(api)
 	paymentMethodModule.RegisterRoutes(api)

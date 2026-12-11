@@ -169,10 +169,10 @@ func (h *reservationHandler) CheckIn(c *gin.Context) {
 	}
 
 	if err := h.reservationService.CheckIn(id, userId); err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
+		c.JSON(400, gin.H{"success": false, "error": err.Error(), "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"message": "Check-in successful, room status changed to Occupied"})
+	c.JSON(200, gin.H{"success": true, "message": "Check-in successful, room status changed to Occupied"})
 }
 
 func (h *reservationHandler) CheckOut(c *gin.Context) {
@@ -188,10 +188,10 @@ func (h *reservationHandler) CheckOut(c *gin.Context) {
 		req = &body
 	}
 	if err := h.reservationService.CheckOutWithDetails(id, userId, req); err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
+		c.JSON(400, gin.H{"success": false, "error": err.Error(), "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"message": "Check-out successful, room status back to Available"})
+	c.JSON(200, gin.H{"success": true, "message": "Check-out successful, room status changed to Dirty"})
 }
 
 func (h *reservationHandler) GetCheckInForm(c *gin.Context) {

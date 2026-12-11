@@ -1167,6 +1167,24 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 		Payments:              payments,
 	}
 
+	if resStatus == ReservationStatusCheckedIn {
+		seenCheckUnits := make(map[string]bool)
+		if newReservation.RoomUnitId != nil && *newReservation.RoomUnitId != "" {
+			seenCheckUnits[*newReservation.RoomUnitId] = true
+			if err := s.validateUnitReadyForCheckIn(*newReservation.RoomUnitId); err != nil {
+				return nil, err
+			}
+		}
+		for _, rm := range reservationRooms {
+			if rm.RoomUnitId != nil && *rm.RoomUnitId != "" && !seenCheckUnits[*rm.RoomUnitId] {
+				seenCheckUnits[*rm.RoomUnitId] = true
+				if err := s.validateUnitReadyForCheckIn(*rm.RoomUnitId); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+
 	if err := s.reservationRepo.Create(newReservation); err != nil {
 		return nil, err
 	}
@@ -2034,6 +2052,26 @@ func (s *reservationService) GetUnitsWithStatus(req *dto.CheckAvailabilityReques
 	return availUnits, allUnits, nil
 }
 
+func (s *reservationService) validateUnitReadyForCheckIn(unitId string) error {
+	if strings.TrimSpace(unitId) == "" {
+		return nil
+	}
+	u, err := s.reservationRepo.GetRoomUnitById(unitId)
+	if err != nil {
+		return fmt.Errorf("assigned room unit not found: %w", err)
+	}
+	if unit.IsDirtyStatus(u.Status, u.RoomStatus) {
+		return fmt.Errorf("this room can't be used when the room is dirty (Room %s)", u.RoomNumber)
+	}
+	if !u.IsActive || unit.IsMaintenanceStatus(u.Status, u.RoomStatus) {
+		return fmt.Errorf("room %s can't be used while under maintenance", u.RoomNumber)
+	}
+	if unit.IsOccupiedStatus(u.Status, u.RoomStatus) {
+		return fmt.Errorf("room %s is currently occupied", u.RoomNumber)
+	}
+	return nil
+}
+
 func (s *reservationService) CheckIn(id string, userId string) error {
 	_, err := s.CheckInWithForm(id, userId, nil)
 	return err
@@ -2046,8 +2084,34 @@ func (s *reservationService) CheckInWithForm(id string, userId string, req *dto.
 	}
 
 	statusLower := strings.ToLower(string(reservation.Status))
-	if statusLower != "approved" && statusLower != "confirmed" && statusLower != "checked-out" && statusLower != "pending" {
+	if statusLower != "approved" && statusLower != "confirmed" && statusLower != "pending" {
 		return nil, fmt.Errorf("check-in failed, current reservation status is '%s'", reservation.Status)
+	}
+
+	// Collect and validate target room units before mutating any state
+	seenTargetUnits := make(map[string]bool)
+	targetUnitIds := make([]string, 0)
+	addTargetUnit := func(uid *string) {
+		if uid != nil && strings.TrimSpace(*uid) != "" && !seenTargetUnits[*uid] {
+			seenTargetUnits[*uid] = true
+			targetUnitIds = append(targetUnitIds, *uid)
+		}
+	}
+	if req != nil && req.RoomUnitId != nil && strings.TrimSpace(*req.RoomUnitId) != "" {
+		addTargetUnit(req.RoomUnitId)
+		for i := 1; i < len(reservation.Rooms); i++ {
+			addTargetUnit(reservation.Rooms[i].RoomUnitId)
+		}
+	} else {
+		addTargetUnit(reservation.RoomUnitId)
+		for i := range reservation.Rooms {
+			addTargetUnit(reservation.Rooms[i].RoomUnitId)
+		}
+	}
+	for _, uid := range targetUnitIds {
+		if err := s.validateUnitReadyForCheckIn(uid); err != nil {
+			return nil, err
+		}
 	}
 
 	if req != nil {
@@ -2107,6 +2171,10 @@ func (s *reservationService) CheckInWithForm(id string, userId string, req *dto.
 		}
 		if req.RoomUnitId != nil && *req.RoomUnitId != "" {
 			reservation.RoomUnitId = req.RoomUnitId
+			if len(reservation.Rooms) > 0 {
+				reservation.Rooms[0].RoomUnitId = req.RoomUnitId
+				_ = s.reservationRepo.ReplaceRooms(id, reservation.Rooms)
+			}
 		}
 		if req.EstimatedCheckoutTime != nil {
 			reservation.EstimatedCheckoutTime = req.EstimatedCheckoutTime
@@ -2269,6 +2337,25 @@ func (s *reservationService) CheckOutWithDetails(id string, userId string, req *
 		return err
 	}
 	_ = s.reservationRepo.RevokeReservationCredentials(id)
+
+	if s.notifier != nil {
+		roomName := reservation.Room.Name
+		roomCode := reservation.Room.Code
+		targetId := reservation.RoomId
+		if reservation.RoomUnit != nil {
+			if reservation.RoomUnit.RoomNumber != "" {
+				roomName = fmt.Sprintf("Room %s", reservation.RoomUnit.RoomNumber)
+				roomCode = reservation.RoomUnit.RoomNumber
+			}
+		}
+		if reservation.RoomUnitId != nil && *reservation.RoomUnitId != "" {
+			targetId = *reservation.RoomUnitId
+		}
+		if roomName == "" {
+			roomName = "Room"
+		}
+		_ = s.notifier.NotifyDirtyRoom(roomName, roomCode, targetId)
+	}
 	return nil
 }
 

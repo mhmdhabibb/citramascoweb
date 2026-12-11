@@ -3,6 +3,7 @@ package sla
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -201,6 +202,9 @@ func (s *slaService) UpdateTaskStatus(taskId string, req *UpdateTaskStatusReques
 
 	if err := s.repo.UpdateTask(task); err != nil {
 		return nil, err
+	}
+	if strings.EqualFold(task.TaskType, "cleaning") && task.RoomUnitId != nil && *task.RoomUnitId != "" && (req.Status == "resolved" || req.Status == "inspected") {
+		_ = s.repo.MarkRoomUnitVacantClean(*task.RoomUnitId)
 	}
 	return s.repo.FindTaskById(taskId)
 }

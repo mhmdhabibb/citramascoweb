@@ -24,6 +24,7 @@ import (
 type mockReservationRepo struct {
 	reservations map[string]*Reservation
 	roomRates    map[string]*rate.RoomRate
+	roomUnits    map[string]*unit.RoomUnit
 	guests       map[string]*guest.Guest
 	availUnits   []unit.RoomUnit
 	availRooms   []rooms.Room
@@ -37,6 +38,7 @@ func newMockReservationRepo() *mockReservationRepo {
 	return &mockReservationRepo{
 		reservations: make(map[string]*Reservation),
 		roomRates:    make(map[string]*rate.RoomRate),
+		roomUnits:    make(map[string]*unit.RoomUnit),
 		guests:       make(map[string]*guest.Guest),
 		extras:       make(map[string][]ReservationExtra),
 		payments:     make(map[string][]ReservationPayment),
@@ -109,11 +111,57 @@ func (m *mockReservationRepo) GetAvailableRoomUnits(roomId string, ci, co time.T
 func (m *mockReservationRepo) GetAllRoomUnitsWithStatus(roomId string, ci, co time.Time, excludeId string) ([]unit.RoomUnit, error) {
 	return m.availUnits, nil
 }
+func (m *mockReservationRepo) GetRoomUnitById(id string) (*unit.RoomUnit, error) {
+	if u, ok := m.roomUnits[id]; ok {
+		return u, nil
+	}
+	for i := range m.availUnits {
+		if m.availUnits[i].Id == id {
+			u := m.availUnits[i]
+			return &u, nil
+		}
+	}
+	return nil, errors.New("room unit not found")
+}
 func (m *mockReservationRepo) IsRoomUnitAvailable(unitId string, ci, co time.Time, excludeId string) (bool, error) {
 	return true, nil
 }
-func (m *mockReservationRepo) CheckIn(id, roomId, userId string) error  { return nil }
-func (m *mockReservationRepo) CheckOut(id, roomId, userId string) error { return nil }
+func (m *mockReservationRepo) CheckIn(id, roomId, userId string) error {
+	if r, ok := m.reservations[id]; ok {
+		r.Status = ReservationStatusCheckedIn
+		if r.RoomUnitId != nil {
+			if u, exists := m.roomUnits[*r.RoomUnitId]; exists {
+				u.Status = unit.StatusOccupied
+			}
+		}
+		for _, rm := range r.Rooms {
+			if rm.RoomUnitId != nil {
+				if u, exists := m.roomUnits[*rm.RoomUnitId]; exists {
+					u.Status = unit.StatusOccupied
+				}
+			}
+		}
+	}
+	return nil
+}
+func (m *mockReservationRepo) CheckOut(id, roomId, userId string) error {
+	if r, ok := m.reservations[id]; ok {
+		r.Status = ReservationStatusCheckedOut
+		if r.RoomUnitId != nil {
+			if u, exists := m.roomUnits[*r.RoomUnitId]; exists {
+				u.Status = unit.StatusDirty
+			}
+		}
+		for _, rm := range r.Rooms {
+			if rm.RoomUnitId != nil {
+				if u, exists := m.roomUnits[*rm.RoomUnitId]; exists {
+					u.Status = unit.StatusDirty
+				}
+			}
+		}
+	}
+	return nil
+}
 func (m *mockReservationRepo) GetRoomRateById(id string) (*rate.RoomRate, error) {
 	rr, ok := m.roomRates[id]
 	if !ok {
@@ -879,5 +927,110 @@ func TestRoomFieldsFallbackOnStore(t *testing.T) {
 	}
 	if rm.OfferCode == nil || *rm.OfferCode != offerCode {
 		t.Errorf("expected reservation_rooms[0].OfferCode = %q, got %v", offerCode, rm.OfferCode)
+	}
+}
+
+func TestReservationCheckInCheckOutDirtyRoomBlockFlow(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	unitId := "unit-101"
+	unit101 := &unit.RoomUnit{
+		Id:         unitId,
+		RoomId:     "room-std",
+		RoomNumber: "101",
+		Status:     unit.StatusVacantClean,
+		IsActive:   true,
+	}
+	resRepo.roomUnits[unitId] = unit101
+	resRepo.availUnits = []unit.RoomUnit{*unit101}
+
+	room := &rooms.Room{
+		Id:       "room-std",
+		Name:     "Standard Room",
+		Price:    500000,
+		Capacity: 2,
+		Status:   rooms.RoomStatusActive,
+	}
+	roomRepo := &mockRoomRepo{rooms: map[string]*rooms.Room{room.Id: room}}
+	resRepo.availRooms = []rooms.Room{*room}
+
+	svc := NewReservationService(resRepo, roomRepo, nil, nil)
+
+	// 1. Customer 1 books & checks in (1 Jan 08:00) -> checked-in, Room 101 becomes Occupied
+	res1, err := svc.Store(&dto.CreateReservationRequest{
+		CheckInDate:  "2026-01-01",
+		CheckOutDate: "2026-01-03",
+		FirstName:    "Customer 1",
+		Phone:        "0811111111",
+		Status:       "confirmed",
+		Rooms:        []dto.ReservationRoomInput{{RoomId: room.Id, RoomUnitId: &unitId, Adults: 1}},
+	}, "desk-1")
+	if err != nil {
+		t.Fatalf("Customer 1 Store failed: %v", err)
+	}
+
+	checkedIn1, err := svc.CheckInWithForm(res1.Id, "desk-1", nil)
+	if err != nil {
+		t.Fatalf("Customer 1 CheckIn failed: %v", err)
+	}
+	if checkedIn1.Status != ReservationStatusCheckedIn {
+		t.Fatalf("expected Customer 1 status 'checked-in', got %q", checkedIn1.Status)
+	}
+	if unit101.Status != unit.StatusOccupied {
+		t.Fatalf("expected Room 101 status 'occupied', got %q", unit101.Status)
+	}
+
+	// 2. Customer 1 checks out (3 Jan 10:00) -> checked-out, Room 101 becomes Dirty
+	if err := svc.CheckOutWithDetails(res1.Id, "desk-1", nil); err != nil {
+		t.Fatalf("Customer 1 CheckOut failed: %v", err)
+	}
+	if resRepo.reservations[res1.Id].Status != ReservationStatusCheckedOut {
+		t.Fatalf("expected Customer 1 status 'checked-out', got %q", resRepo.reservations[res1.Id].Status)
+	}
+	if unit101.Status != unit.StatusDirty {
+		t.Fatalf("expected Room 101 status 'dirty' after checkout, got %q", unit101.Status)
+	}
+
+	// 3. Customer 2 tries to check in (4 Jan 08:00) while Room 101 is Dirty -> MUST be rejected
+	res2, err := svc.Store(&dto.CreateReservationRequest{
+		CheckInDate:  "2026-01-04",
+		CheckOutDate: "2026-01-06",
+		FirstName:    "Customer 2",
+		Phone:        "0822222222",
+		Status:       "confirmed",
+		Rooms:        []dto.ReservationRoomInput{{RoomId: room.Id, RoomUnitId: &unitId, Adults: 1}},
+	}, "desk-1")
+	if err != nil {
+		t.Fatalf("Customer 2 Store failed: %v", err)
+	}
+
+	_, err = svc.CheckInWithForm(res2.Id, "desk-1", nil)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "dirty") {
+		t.Fatalf("expected dirty room check-in block error for Customer 2, got: %v", err)
+	}
+
+	// Also block immediate checked-in creation when assigned unit is dirty
+	_, err = svc.Store(&dto.CreateReservationRequest{
+		CheckInDate:  "2026-01-04",
+		CheckOutDate: "2026-01-06",
+		FirstName:    "Customer 2 Walk-In",
+		Phone:        "0833333333",
+		Status:       "checked-in",
+		Rooms:        []dto.ReservationRoomInput{{RoomId: room.Id, RoomUnitId: &unitId, Adults: 1}},
+	}, "desk-1")
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "dirty") {
+		t.Fatalf("expected Store with checked-in status on dirty unit to fail, got: %v", err)
+	}
+
+	// 4. HK cleans Room 101 -> status becomes Vacant Clean -> Customer 2 can now check in
+	unit101.Status = unit.StatusVacantClean
+	checkedIn2, err := svc.CheckInWithForm(res2.Id, "desk-1", nil)
+	if err != nil {
+		t.Fatalf("Customer 2 CheckIn after Vacant Clean failed: %v", err)
+	}
+	if checkedIn2.Status != ReservationStatusCheckedIn {
+		t.Fatalf("expected Customer 2 status 'checked-in', got %q", checkedIn2.Status)
+	}
+	if unit101.Status != unit.StatusOccupied {
+		t.Fatalf("expected Room 101 status 'occupied' after Customer 2 check-in, got %q", unit101.Status)
 	}
 }

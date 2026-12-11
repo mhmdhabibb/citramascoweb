@@ -126,20 +126,29 @@ func (r *roomUnitRepository) GetByFilterWithDates(roomId, floorId string, checkI
 	}
 
 	for i := range units {
-		stLower := strings.ToLower(strings.TrimSpace(units[i].Status))
-		opStatus := "Ready"
-		if units[i].RoomStatus != nil && units[i].RoomStatus.Name != "" {
-			opStatus = units[i].RoomStatus.Name
-		} else if stLower == "dirty" || stLower == "vd" || stLower == "od" {
-			opStatus = "Dirty"
-		} else if stLower == "maintenance" || stLower == "ooo" || stLower == "oos" {
-			opStatus = "Maintenance"
-		}
-		units[i].OperationalStatus = opStatus
+		units[i].OperationalStatus = ResolveOperationalStatus(units[i].Status, units[i].RoomStatus)
 
-		if stLower == "maintenance" || stLower == "ooo" || stLower == "oos" || !units[i].IsActive {
+		if IsMaintenanceStatus(units[i].Status, units[i].RoomStatus) || !units[i].IsActive {
 			units[i].IsAvailable = false
 			units[i].AvailabilityStatus = "maintenance"
+			continue
+		}
+
+		isCheckInTodayOrPast := checkInDate == nil
+		if checkInDate != nil {
+			loc := time.FixedZone("WIB", 7*3600)
+			now := time.Now().In(loc)
+			today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+			ciInLoc := checkInDate.In(loc)
+			ciDay := time.Date(ciInLoc.Year(), ciInLoc.Month(), ciInLoc.Day(), 0, 0, 0, 0, loc)
+			if !ciDay.After(today) {
+				isCheckInTodayOrPast = true
+			}
+		}
+
+		if IsDirtyStatus(units[i].Status, units[i].RoomStatus) && isCheckInTodayOrPast {
+			units[i].IsAvailable = false
+			units[i].AvailabilityStatus = "dirty"
 			continue
 		}
 
@@ -153,9 +162,9 @@ func (r *roomUnitRepository) GetByFilterWithDates(roomId, floorId string, checkI
 			continue
 		}
 
-		if checkInDate == nil && (stLower == "occupied" || stLower == "reserved" || stLower == "oc" || stLower == "od") {
+		if checkInDate == nil && (IsOccupiedStatus(units[i].Status, units[i].RoomStatus) || strings.EqualFold(strings.TrimSpace(units[i].Status), "reserved")) {
 			units[i].IsAvailable = false
-			units[i].AvailabilityStatus = stLower
+			units[i].AvailabilityStatus = strings.ToLower(strings.TrimSpace(units[i].Status))
 			continue
 		}
 
@@ -171,7 +180,7 @@ func (r *roomUnitRepository) GetNextAvailableUnit(roomId string) (*RoomUnit, err
 	var unit RoomUnit
 	err := r.db.Joins("LEFT JOIN floors ON floors.id = room_units.floor_id").
 		Preload("Room").Preload("Floor").Preload("RoomStatus").
-		Where("room_units.room_id = ? AND (room_units.status = ? OR room_units.status = ?)", roomId, "available", "VC").
+		Where("room_units.room_id = ? AND LOWER(room_units.status) IN ?", roomId, []string{"available", "vc", "vacant_clean", "vacant clean"}).
 		Order("floors.floor_number ASC, room_units.room_number ASC").
 		First(&unit).Error
 	if err != nil {

@@ -131,23 +131,9 @@ func (s *roomUnitService) Update(id string, req *dto.UpdateRoomUnitRequest) erro
 }
 
 func (s *roomUnitService) UpdateStatus(id string, status string) error {
-	status = strings.ToLower(strings.TrimSpace(status))
-	validStatuses := map[string]bool{
-		"available":   true,
-		"occupied":    true,
-		"dirty":       true,
-		"maintenance": true,
-		"vc":          true,
-		"vd":          true,
-		"oc":          true,
-		"od":          true,
-		"ooo":         true,
-		"oos":         true,
-		"dnd":         true,
-		"so":          true,
-	}
-	if !validStatuses[status] {
-		return errors.New("status tidak valid (harus: available, occupied, dirty, maintenance, atau kode status VC, VD, OC, OD, OOO, OOS)")
+	dbStatus, targetCode, ok := CanonicalStatusAndCode(status)
+	if !ok {
+		return errors.New("status tidak valid (harus: vacant_clean, available, occupied, dirty, vacant_dirty, maintenance, atau kode status VC, VD, OC, OD, OOO, OOS)")
 	}
 
 	_, err := s.repo.GetById(id)
@@ -155,22 +141,13 @@ func (s *roomUnitService) UpdateStatus(id string, status string) error {
 		return errors.New("room unit not found")
 	}
 
-	// Sinkronisasi status kode ke RoomStatus jika cocok
-	codeMap := map[string]string{
-		"available":   "VC",
-		"occupied":    "OC",
-		"dirty":       "VD",
-		"maintenance": "OOO",
-	}
-	targetCode := strings.ToUpper(status)
-	if mapped, exists := codeMap[status]; exists {
-		targetCode = mapped
-	}
-	if roomStat, err := s.repo.GetStatusByCode(targetCode); err == nil && roomStat != nil {
-		_ = s.repo.UpdateRoomStatusId(id, &roomStat.Id)
+	if targetCode != "" {
+		if roomStat, err := s.repo.GetStatusByCode(targetCode); err == nil && roomStat != nil {
+			_ = s.repo.UpdateRoomStatusId(id, &roomStat.Id)
+		}
 	}
 
-	return s.repo.UpdateStatus(id, status)
+	return s.repo.UpdateStatus(id, dbStatus)
 }
 
 func (s *roomUnitService) Delete(id string) error {
