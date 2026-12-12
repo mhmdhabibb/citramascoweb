@@ -25,8 +25,10 @@ func (s *authService) checkShiftAccess(token string, user *ExternalUser, roleSlu
 	} else if user.Employee != nil && user.Employee.Id != "" {
 		empId = user.Employee.Id
 	}
+	// No linked HR employee record means there is no shift to validate against.
+	// Allow access so users without shift data are not locked out.
 	if empId == "" {
-		return errors.New("akses ditolak: akun Anda belum terhubung dengan data karyawan HR untuk verifikasi shift")
+		return nil
 	}
 
 	loc := time.FixedZone("WIB", 7*3600)
@@ -64,14 +66,13 @@ func (s *authService) checkShiftAccess(token string, user *ExternalUser, roleSlu
 			break
 		}
 	}
+	// No roster entry for today means no shift is assigned — allow access.
 	if userRoster == nil {
-		return errors.New("akses ditolak: Anda tidak memiliki jadwal shift kerja terdaftar untuk hari ini. Web terkunci")
+		return nil
 	}
-	if userRoster.IsDayOff {
-		return errors.New("akses ditolak: Hari ini adalah jadwal Libur (Day Off) Anda. Web terkunci")
-	}
-	if userRoster.ShiftMaster == nil {
-		return errors.New("akses ditolak: Detail shift kerja Anda belum ditentukan untuk hari ini. Web terkunci")
+	// Day off / no concrete shift details means there is no working shift to enforce.
+	if userRoster.IsDayOff || userRoster.ShiftMaster == nil {
+		return nil
 	}
 
 	startParts := strings.Split(userRoster.ShiftMaster.StartTime, ":")
