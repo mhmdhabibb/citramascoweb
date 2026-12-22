@@ -105,7 +105,11 @@ func (h *reservationHandler) AddExtra(c *gin.Context) {
 }
 
 func (h *reservationHandler) DeleteExtra(c *gin.Context) {
-	if err := h.reservationService.DeleteExtra(c.Param("id"), c.Param("extraId")); err != nil {
+	extraId := c.Param("extraId")
+	if extraId == "" {
+		extraId = c.Param("inclusionId")
+	}
+	if err := h.reservationService.DeleteExtra(c.Param("id"), extraId); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
@@ -179,4 +183,50 @@ func (h *reservationHandler) DeletePayment(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Payment removed successfully"})
+}
+
+func (h *reservationHandler) GetInclusions(c *gin.Context) {
+	activeOnly := c.Query("active_only") == "true" || c.Query("activeOnly") == "true"
+	list, err := h.reservationService.ListInclusions(activeOnly)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": list})
+}
+
+func (h *reservationHandler) CreateInclusion(c *gin.Context) {
+	var req dto.CreateInclusionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	inc, err := h.reservationService.CreateInclusion(&req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Inclusion created successfully", "data": inc})
+}
+
+func (h *reservationHandler) UpdateInclusion(c *gin.Context) {
+	var req dto.UpdateInclusionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	inc, err := h.reservationService.UpdateInclusion(c.Param("id"), &req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Inclusion updated successfully", "data": inc})
+}
+
+func (h *reservationHandler) DeleteInclusion(c *gin.Context) {
+	if err := h.reservationService.DeleteInclusion(c.Param("id")); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Inclusion deleted successfully"})
 }

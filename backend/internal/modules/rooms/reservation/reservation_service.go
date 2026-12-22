@@ -5,6 +5,8 @@ import (
 	"citramascoweb-backend/internal/modules/notification"
 	"citramascoweb-backend/internal/modules/rooms"
 	"citramascoweb-backend/pkg/email"
+	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -50,6 +52,24 @@ func (s *reservationService) GetCurrentByRoomNumber(roomNumber string) (*Reserva
 
 func (s *reservationService) Delete(id string) error {
 	return s.reservationRepo.Delete(id)
+}
+
+func (s *reservationService) GetFormOptions(checkInDateStr, checkOutDateStr string) (*ReservationFormOptions, error) {
+	opts, err := s.reservationRepo.GetFormOptions()
+	if err != nil {
+		return nil, err
+	}
+	if checkInDateStr != "" && checkOutDateStr != "" {
+		if avail, err := s.CheckAvailability(&dto.CheckAvailabilityRequest{
+			CheckInDate:  checkInDateStr,
+			CheckOutDate: checkOutDateStr,
+		}); err == nil {
+			if roomList, ok := avail.([]rooms.Room); ok && len(roomList) > 0 {
+				opts.Rooms = roomList
+			}
+		}
+	}
+	return opts, nil
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -118,6 +138,128 @@ func maskCardNumber(raw string) string {
 	}
 	last4 := digits[len(digits)-4:]
 	return "XXXX-XXXX-XXXX-" + last4
+}
+
+func detectCardBrand(raw string) string {
+	var digits string
+	for _, ch := range raw {
+		if ch >= '0' && ch <= '9' {
+			digits += string(ch)
+		}
+	}
+	if digits == "" {
+		return ""
+	}
+	if strings.HasPrefix(digits, "4") {
+		return "Visa"
+	}
+	if strings.HasPrefix(digits, "34") || strings.HasPrefix(digits, "37") {
+		return "Amex"
+	}
+	if strings.HasPrefix(digits, "35") {
+		return "JCB"
+	}
+	if len(digits) >= 2 && digits[:2] >= "51" && digits[:2] <= "55" {
+		return "Mastercard"
+	}
+	if len(digits) >= 4 && digits[:4] >= "2221" && digits[:4] <= "2720" {
+		return "Mastercard"
+	}
+	return ""
+}
+
+func parseArrivalHourMinute(raw string) (int, int, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, 0, false
+	}
+	if idx := strings.Index(s, "-"); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	for _, layout := range []string{"03:04 PM", "3:04 PM", "03:04PM", "3:04PM", "15:04", "15:04:05"} {
+		if t, err := time.Parse(layout, strings.ToUpper(s)); err == nil {
+			return t.Hour(), t.Minute(), true
+		}
+	}
+	return 0, 0, false
+}
+
+func (s *reservationService) resolveIdentityType(id *string, name string) (*string, string) {
+	if id != nil && strings.TrimSpace(*id) != "" {
+		return id, ""
+	}
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return nil, ""
+	}
+	if found, err := s.reservationRepo.GetIdentityTypeByName(trimmed); err == nil && found != nil && found.Id != "" {
+		fid := found.Id
+		return &fid, ""
+	}
+	return nil, trimmed
+}
+
+func mergeExtraInputs(extras, inclusions []dto.ReservationExtraInput) []dto.ReservationExtraInput {
+	if len(extras) == 0 && len(inclusions) == 0 {
+		return nil
+	}
+	merged := make([]dto.ReservationExtraInput, 0, len(extras)+len(inclusions))
+	merged = append(merged, extras...)
+	merged = append(merged, inclusions...)
+	return merged
+}
+
+func computeRoomDiscount(roomTotal, discount float64, discountType string) (float64, string) {
+	norm := strings.ToLower(strings.TrimSpace(discountType))
+	if norm == "%" || norm == "percent" || norm == "percentage" {
+		if discount <= 0 || roomTotal <= 0 {
+			return 0, "percentage"
+		}
+		return math.Round(roomTotal * discount / 100.0), "percentage"
+	}
+	return discount, "idr"
+}
+
+func (s *reservationService) resolveExtraInputs(inputs []dto.ReservationExtraInput, totalNight, totalGuests int) ([]dto.ReservationExtraInput, error) {
+	if len(inputs) == 0 {
+		return inputs, nil
+	}
+	resolved := make([]dto.ReservationExtraInput, 0, len(inputs))
+	for _, ex := range inputs {
+		if ex.InclusionId != nil && strings.TrimSpace(*ex.InclusionId) != "" {
+			if inc, err := s.reservationRepo.GetInclusionById(strings.TrimSpace(*ex.InclusionId)); err == nil && inc != nil {
+				if strings.TrimSpace(ex.Name) == "" {
+					ex.Name = inc.Name
+				}
+				if strings.TrimSpace(ex.Category) == "" {
+					ex.Category = firstNonEmpty(inc.Category, "inclusion")
+				}
+				if ex.UnitPrice <= 0 {
+					ex.UnitPrice = inc.Price
+				}
+				if ex.Quantity <= 0 {
+					switch strings.ToLower(strings.TrimSpace(inc.Unit)) {
+					case "per_night":
+						if totalNight > 0 {
+							ex.Quantity = totalNight
+						}
+					case "per_person":
+						if totalGuests > 0 {
+							ex.Quantity = totalGuests
+						}
+					}
+				}
+			}
+		}
+		if strings.TrimSpace(ex.Name) == "" {
+			return nil, errors.New("extra or inclusion name is required")
+		}
+		if ex.Quantity <= 0 {
+			ex.Quantity = 1
+		}
+		resolved = append(resolved, ex)
+	}
+	return resolved, nil
 }
 
 func isValidReservationStatus(status string) bool {

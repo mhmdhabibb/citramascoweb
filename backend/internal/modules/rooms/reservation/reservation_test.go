@@ -22,28 +22,32 @@ import (
 )
 
 type mockReservationRepo struct {
-	reservations map[string]*Reservation
-	roomRates    map[string]*rate.RoomRate
-	roomUnits    map[string]*unit.RoomUnit
-	guests       map[string]*guest.Guest
-	availUnits   []unit.RoomUnit
-	availRooms   []rooms.Room
-	extras       map[string][]ReservationExtra
-	payments     map[string][]ReservationPayment
-	guestRows    map[string][]ReservationGuest
-	credentials  map[string][]smartlock.RoomAccessCredential
+	reservations  map[string]*Reservation
+	roomRates     map[string]*rate.RoomRate
+	roomUnits     map[string]*unit.RoomUnit
+	guests        map[string]*guest.Guest
+	identityTypes map[string]*guest.IdentityType
+	inclusions    map[string]*Inclusion
+	availUnits    []unit.RoomUnit
+	availRooms    []rooms.Room
+	extras        map[string][]ReservationExtra
+	payments      map[string][]ReservationPayment
+	guestRows     map[string][]ReservationGuest
+	credentials   map[string][]smartlock.RoomAccessCredential
 }
 
 func newMockReservationRepo() *mockReservationRepo {
 	return &mockReservationRepo{
-		reservations: make(map[string]*Reservation),
-		roomRates:    make(map[string]*rate.RoomRate),
-		roomUnits:    make(map[string]*unit.RoomUnit),
-		guests:       make(map[string]*guest.Guest),
-		extras:       make(map[string][]ReservationExtra),
-		payments:     make(map[string][]ReservationPayment),
-		guestRows:    make(map[string][]ReservationGuest),
-		credentials:  make(map[string][]smartlock.RoomAccessCredential),
+		reservations:  make(map[string]*Reservation),
+		roomRates:     make(map[string]*rate.RoomRate),
+		roomUnits:     make(map[string]*unit.RoomUnit),
+		guests:        make(map[string]*guest.Guest),
+		identityTypes: make(map[string]*guest.IdentityType),
+		inclusions:    make(map[string]*Inclusion),
+		extras:        make(map[string][]ReservationExtra),
+		payments:      make(map[string][]ReservationPayment),
+		guestRows:     make(map[string][]ReservationGuest),
+		credentials:   make(map[string][]smartlock.RoomAccessCredential),
 	}
 }
 
@@ -60,6 +64,7 @@ func (m *mockReservationRepo) GetById(id string) (*Reservation, error) {
 		return nil, errors.New("not found")
 	}
 	cp := *r
+	cp.Guests = m.guestRows[id]
 	cp.Extras = m.extras[id]
 	cp.Payments = m.payments[id]
 	cp.AccessCredentials = m.credentials[id]
@@ -93,6 +98,9 @@ func (m *mockReservationRepo) GetCurrentByRoomNumber(roomNumber string) (*Reserv
 }
 func (m *mockReservationRepo) Create(res *Reservation) error {
 	m.reservations[res.Id] = res
+	if len(res.Guests) > 0 {
+		m.guestRows[res.Id] = res.Guests
+	}
 	if len(res.Extras) > 0 {
 		m.extras[res.Id] = res.Extras
 	}
@@ -213,6 +221,70 @@ func (m *mockReservationRepo) CreateGuestProfile(g *guest.Guest) error {
 }
 func (m *mockReservationRepo) UpdateGuestProfile(g *guest.Guest) error {
 	m.guests[g.Id] = g
+	return nil
+}
+func (m *mockReservationRepo) GetIdentityTypeByName(name string) (*guest.IdentityType, error) {
+	for _, it := range m.identityTypes {
+		if strings.EqualFold(it.Name, name) {
+			return it, nil
+		}
+	}
+	return nil, errors.New("identity type not found")
+}
+func (m *mockReservationRepo) GetFormOptions() (*ReservationFormOptions, error) {
+	var incs []Inclusion
+	for _, inc := range m.inclusions {
+		if inc.IsActive {
+			incs = append(incs, *inc)
+		}
+	}
+	var idTypes []guest.IdentityType
+	for _, it := range m.identityTypes {
+		idTypes = append(idTypes, *it)
+	}
+	return &ReservationFormOptions{
+		Rooms:               m.availRooms,
+		IdentityTypes:       idTypes,
+		Inclusions:          incs,
+		RatePlans:           []string{"Standard Rate", "Promo Rate", "Corporate Rate"},
+		PaymentTypes:        []string{"Credit Card", "Debit Card", "Cash", "Bank Transfer", "QRIS", "Virtual Account"},
+		CardBrands:          []string{"Visa", "Mastercard", "JCB", "Amex"},
+		BookingStatuses:     []string{"confirmed", "pending", "checked-in"},
+		Sources:             []string{"Personal", "Direct / Walk-In", "Corporate", "Website", "OTA", "Agent"},
+		StandardCheckInTime: "14:00",
+		DefaultTaxRate:      11.0,
+	}, nil
+}
+func (m *mockReservationRepo) ListInclusions(activeOnly bool) ([]Inclusion, error) {
+	var out []Inclusion
+	for _, inc := range m.inclusions {
+		if activeOnly && !inc.IsActive {
+			continue
+		}
+		out = append(out, *inc)
+	}
+	return out, nil
+}
+func (m *mockReservationRepo) GetInclusionById(id string) (*Inclusion, error) {
+	inc, ok := m.inclusions[id]
+	if !ok {
+		return nil, errors.New("inclusion not found")
+	}
+	cp := *inc
+	return &cp, nil
+}
+func (m *mockReservationRepo) CreateInclusion(inc *Inclusion) error {
+	cp := *inc
+	m.inclusions[inc.Id] = &cp
+	return nil
+}
+func (m *mockReservationRepo) UpdateInclusion(inc *Inclusion, id string) error {
+	cp := *inc
+	m.inclusions[id] = &cp
+	return nil
+}
+func (m *mockReservationRepo) DeleteInclusion(id string) error {
+	delete(m.inclusions, id)
 	return nil
 }
 func (m *mockReservationRepo) GetExtrasByReservationId(id string) ([]ReservationExtra, error) {
@@ -1061,5 +1133,377 @@ func TestReservationCheckInCheckOutDirtyRoomBlockFlow(t *testing.T) {
 	}
 	if unit101.Status != unit.StatusOccupied {
 		t.Fatalf("expected Room 101 status 'occupied' after Customer 2 check-in, got %q", unit101.Status)
+	}
+}
+
+func TestScreenshotCreateReservationFlow(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	roomRepo := &mockRoomRepo{
+		rooms:  make(map[string]*rooms.Room),
+		offers: make(map[string]*offer.Offer),
+	}
+
+	rateId := "rate-conn-1"
+	unit101Id := "unit-101"
+	room := rooms.Room{
+		Id:         "room-conn-1",
+		Name:       "Connecting Room",
+		Price:      700000,
+		RoomRateId: &rateId,
+		Capacity:   2,
+		Status:     rooms.RoomStatusActive,
+	}
+	roomRepo.rooms[room.Id] = &room
+	resRepo.roomRates[rateId] = &rate.RoomRate{
+		Id:       rateId,
+		Name:     "Rate 1",
+		BaseRate: 700000,
+		IsActive: true,
+	}
+	resRepo.availRooms = []rooms.Room{room}
+
+	unit101 := unit.RoomUnit{
+		Id:         unit101Id,
+		RoomId:     room.Id,
+		RoomNumber: "101",
+		Status:     unit.StatusVacantClean,
+		IsActive:   true,
+	}
+	resRepo.roomUnits[unit101Id] = &unit101
+	resRepo.availUnits = []unit.RoomUnit{unit101}
+
+	resRepo.identityTypes["id-ktp"] = &guest.IdentityType{Id: "id-ktp", Name: "KTP"}
+	resRepo.inclusions["inc-bfast"] = &Inclusion{
+		Id:       "inc-bfast",
+		Name:     "Breakfast Buffet",
+		Price:    150000,
+		Unit:     "per_night",
+		IsActive: true,
+	}
+
+	svc := NewReservationService(resRepo, roomRepo, nil, nil)
+
+	// 1. Check quote with MM/DD/YYYY dates, inclusion, and credit card surcharge
+	incId := "inc-bfast"
+	quote, err := svc.CalculateQuote(&dto.CalculateQuoteRequest{
+		CheckInDate:         "12/22/2026",
+		CheckOutDate:        "12/24/2026",
+		CreditCardSurcharge: 25000,
+		Rooms: []dto.ReservationRoomInput{
+			{
+				RoomId:     room.Id,
+				RoomUnitId: &unit101Id,
+				Adults:     2,
+			},
+		},
+		Inclusions: []dto.ReservationExtraInput{
+			{
+				InclusionId: &incId,
+				Name:        "Breakfast Buffet",
+				Category:    "inclusion",
+				Quantity:    2,
+				UnitPrice:   150000,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CalculateQuote failed: %v", err)
+	}
+	if quote.TotalNight != 2 {
+		t.Fatalf("expected 2 nights, got %d", quote.TotalNight)
+	}
+	if quote.RoomTotal != 1400000 {
+		t.Fatalf("expected room total 1400000, got %.0f", quote.RoomTotal)
+	}
+	if quote.InclusionsTotal != 300000 {
+		t.Fatalf("expected inclusions total 300000, got %.0f", quote.InclusionsTotal)
+	}
+	if quote.ExtrasTotal != 300000 {
+		t.Fatalf("expected extras total 300000, got %.0f", quote.ExtrasTotal)
+	}
+
+	// 2. Create reservation using screenshot Create Reservation modal fields
+	surcharge := 25000.0
+	keepRates := true
+	checkInTime := "02:00 PM"
+	req := &dto.CreateReservationRequest{
+		CheckInDate:         "12/22/2026",
+		CheckOutDate:        "12/24/2026",
+		BookingStatus:       "Confirmed",
+		KeepCurrentRates:    &keepRates,
+		FirstName:           "Hansen",
+		LastName:            "Jonatan",
+		Email:               "hansenjonatann@gmail.com",
+		Phone:               "+6289502630300",
+		Organization:        "Citramasco",
+		Country:             "Indonesia",
+		Address:             "Nagoya Street",
+		City:                "Batam",
+		PostalCode:          "29444",
+		IdDocumentType:      "KTP",
+		IdDocumentNumber:    "56432156121",
+		PaymentType:         "Credit Card",
+		CardNumber:          "4111 2222 3333 1111",
+		CreditCardSurcharge: &surcharge,
+		CheckInTime:         &checkInTime,
+		ReservationSource:   "Personal",
+		GuestComments:       "High floor preferred",
+		Rooms: []dto.ReservationRoomInput{
+			{
+				RoomId:     room.Id,
+				RoomUnitId: &unit101Id,
+				Adults:     2,
+				RatePlan:   "Standard rate",
+			},
+		},
+		Inclusions: []dto.ReservationExtraInput{
+			{
+				InclusionId: &incId,
+				Name:        "Breakfast Buffet",
+				Category:    "inclusion",
+				Quantity:    2,
+				UnitPrice:   150000,
+			},
+		},
+		Payments: []dto.CreateReservationPaymentRequest{
+			{
+				Amount:        500000,
+				PaymentType:   "deposit",
+				PaymentMethod: "credit_card",
+			},
+		},
+	}
+
+	created, err := svc.Store(req, "desk-1")
+	if err != nil {
+		t.Fatalf("Store failed: %v", err)
+	}
+
+	if created.Status != ReservationStatusConfirmed {
+		t.Fatalf("expected status 'confirmed', got %q", created.Status)
+	}
+	if created.CardType != "Visa" {
+		t.Fatalf("expected auto-detected CardType 'Visa', got %q", created.CardType)
+	}
+	if created.CardNumberMasked != "XXXX-XXXX-XXXX-1111" {
+		t.Fatalf("expected masked card 'XXXX-XXXX-XXXX-1111', got %q", created.CardNumberMasked)
+	}
+	if created.PaymentType != "Credit Card" {
+		t.Fatalf("expected PaymentType 'Credit Card', got %q", created.PaymentType)
+	}
+	if created.BookingSource != "Personal" {
+		t.Fatalf("expected BookingSource 'Personal', got %q", created.BookingSource)
+	}
+	if created.SpecialRequests != "High floor preferred" {
+		t.Fatalf("expected SpecialRequests from GuestComments, got %q", created.SpecialRequests)
+	}
+	if created.EstimatedArrivalTime == nil || *created.EstimatedArrivalTime != "02:00 PM" {
+		t.Fatalf("expected EstimatedArrivalTime '02:00 PM', got %v", created.EstimatedArrivalTime)
+	}
+	if created.IdentityTypeId == nil || *created.IdentityTypeId != "id-ktp" {
+		t.Fatalf("expected resolved IdentityTypeId 'id-ktp', got %v", created.IdentityTypeId)
+	}
+	if created.IdentityNumber != "56432156121" {
+		t.Fatalf("expected IdentityNumber '56432156121', got %q", created.IdentityNumber)
+	}
+	if len(created.Inclusions) != 1 || created.Inclusions[0].Name != "Breakfast Buffet" {
+		t.Fatalf("expected 1 persisted inclusion synced to created.Inclusions, got %+v", created.Inclusions)
+	}
+	if len(created.Payments) != 1 || created.Payments[0].Amount != 500000 {
+		t.Fatalf("expected 1 persisted payment of 500000, got %+v", created.Payments)
+	}
+	if created.TransactionSummary == nil || created.TransactionSummary.InclusionsTotal != 300000 {
+		t.Fatalf("expected TransactionSummary.InclusionsTotal = 300000, got %+v", created.TransactionSummary)
+	}
+}
+
+func TestValidateOfferAndInclusionsFlow(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	roomRepo := &mockRoomRepo{
+		rooms:  make(map[string]*rooms.Room),
+		offers: make(map[string]*offer.Offer),
+	}
+
+	roomId := "room-promo-1"
+	room := rooms.Room{
+		Id:       roomId,
+		Name:     "Deluxe",
+		Price:    1000000,
+		Capacity: 2,
+		Status:   rooms.RoomStatusActive,
+	}
+	roomRepo.rooms[roomId] = &room
+
+	roomRepo.offers["WELCOME10"] = &offer.Offer{
+		Id:            "offer-1",
+		Code:          "WELCOME10",
+		Title:         "Welcome 10%",
+		DiscountType:  "percentage",
+		DiscountValue: 10,
+		IsActive:      true,
+	}
+
+	svc := NewReservationService(resRepo, roomRepo, nil, nil)
+
+	// 1. Inclusions CRUD (zero seeding — starts empty)
+	initialList, err := svc.ListInclusions(false)
+	if err != nil {
+		t.Fatalf("ListInclusions failed: %v", err)
+	}
+	if len(initialList) != 0 {
+		t.Fatalf("expected empty unseeded inclusions catalog, got %d items", len(initialList))
+	}
+
+	createdInc, err := svc.CreateInclusion(&dto.CreateInclusionRequest{
+		Name:  "Airport Transfer",
+		Price: 250000,
+		Unit:  "per_booking",
+	})
+	if err != nil {
+		t.Fatalf("CreateInclusion failed: %v", err)
+	}
+	if createdInc.Name != "Airport Transfer" || !createdInc.IsActive {
+		t.Fatalf("unexpected created inclusion: %+v", createdInc)
+	}
+
+	// 2. Validate offer code
+	resp, err := svc.ValidateOfferCode(&dto.ValidateOfferRequest{
+		Code:         "WELCOME10",
+		CheckInDate:  "12/22/2026",
+		CheckOutDate: "12/24/2026",
+		RoomTotal:    2000000,
+	})
+	if err != nil {
+		t.Fatalf("ValidateOfferCode failed: %v", err)
+	}
+	if !resp.Valid || resp.DiscountAmount != 200000 {
+		t.Fatalf("expected valid offer with 200000 discount on 2 nights, got %+v", resp)
+	}
+
+	// 3. Invalid offer code
+	invalidResp, err := svc.ValidateOfferCode(&dto.ValidateOfferRequest{
+		Code:         "INVALID99",
+		CheckInDate:  "12/22/2026",
+		CheckOutDate: "12/24/2026",
+		RoomTotal:    2000000,
+	})
+	if err != nil {
+		t.Fatalf("ValidateOfferCode unexpected err: %v", err)
+	}
+	if invalidResp.Valid {
+		t.Fatalf("expected Valid=false for invalid promo code, got %+v", invalidResp)
+	}
+
+	// 4. Form options
+	opts, err := svc.GetFormOptions("12/22/2026", "12/24/2026")
+	if err != nil {
+		t.Fatalf("GetFormOptions failed: %v", err)
+	}
+	if len(opts.Inclusions) != 1 || len(opts.PaymentTypes) == 0 || len(opts.CardBrands) == 0 {
+		t.Fatalf("unexpected form options: %+v", opts)
+	}
+
+	// 5. ValidateOfferCode resolves RoomTotal automatically from RoomId when RoomTotal == 0
+	autoOfferResp, err := svc.ValidateOfferCode(&dto.ValidateOfferRequest{
+		Code:         "WELCOME10",
+		RoomId:       roomId,
+		CheckInDate:  "12/22/2026",
+		CheckOutDate: "12/24/2026",
+	})
+	if err != nil {
+		t.Fatalf("ValidateOfferCode with RoomId failed: %v", err)
+	}
+	if !autoOfferResp.Valid || autoOfferResp.DiscountAmount != 200000 {
+		t.Fatalf("expected 200000 discount via RoomId lookup, got %+v", autoOfferResp)
+	}
+}
+
+func TestModalFlowInclusionsByIdPercentDiscountUnallocatedAndPrimaryGuest(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	rateId := "rate-conn-1"
+	unit101Id := "unit-101"
+	room := rooms.Room{
+		Id:         "room-conn-1",
+		Name:       "Connecting Room",
+		Price:      700000,
+		RoomRateId: &rateId,
+		Capacity:   2,
+		Status:     rooms.RoomStatusActive,
+	}
+	roomRepo := &mockRoomRepo{rooms: map[string]*rooms.Room{room.Id: &room}}
+	resRepo.roomRates[rateId] = &rate.RoomRate{Id: rateId, Name: "Rate 1", BaseRate: 700000, IsActive: true}
+	resRepo.availRooms = []rooms.Room{room}
+	resRepo.roomUnits[unit101Id] = &unit.RoomUnit{Id: unit101Id, RoomId: room.Id, RoomNumber: "101", Status: unit.StatusVacantClean, IsActive: true}
+	resRepo.availUnits = []unit.RoomUnit{*resRepo.roomUnits[unit101Id]}
+
+	incId := "inc-breakfast"
+	resRepo.inclusions[incId] = &Inclusion{
+		Id:       incId,
+		Name:     "Breakfast Buffet",
+		Category: "dining",
+		Price:    150000,
+		Unit:     "per_night",
+		IsActive: true,
+	}
+
+	svc := NewReservationService(resRepo, roomRepo, nil, nil)
+
+	// 1. Quote with inclusion_id only + 10% room discount
+	quote, err := svc.CalculateQuote(&dto.CalculateQuoteRequest{
+		CheckInDate:  "12/22/2026",
+		CheckOutDate: "12/24/2026",
+		Rooms: []dto.ReservationRoomInput{{
+			RoomId:       room.Id,
+			Adults:       2,
+			Discount:     10,
+			DiscountType: "%",
+		}},
+		Inclusions: []dto.ReservationExtraInput{{
+			InclusionId: &incId,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("CalculateQuote failed: %v", err)
+	}
+	if quote.DiscountTotal != 140000 {
+		t.Fatalf("expected 10%% room discount = 140000, got %.0f", quote.DiscountTotal)
+	}
+	if quote.InclusionsTotal != 300000 {
+		t.Fatalf("expected auto-resolved per_night inclusion total = 300000, got %.0f", quote.InclusionsTotal)
+	}
+
+	// 2. Store with Unallocated=true, % discount, bare inclusion_id, and primary contact
+	created, err := svc.Store(&dto.CreateReservationRequest{
+		CheckInDate:   "12/22/2026",
+		CheckOutDate:  "12/24/2026",
+		BookingStatus: "Confirmed",
+		FirstName:     "Hansen",
+		LastName:      "Jonatan",
+		Phone:         "+6289502630300",
+		Rooms: []dto.ReservationRoomInput{{
+			RoomId:       room.Id,
+			Adults:       2,
+			Discount:     10,
+			DiscountType: "percentage",
+			Unallocated:  true,
+		}},
+		Inclusions: []dto.ReservationExtraInput{{
+			InclusionId: &incId,
+		}},
+	}, "desk-1")
+	if err != nil {
+		t.Fatalf("Store failed: %v", err)
+	}
+	if created.RoomUnitId != nil || (len(created.Rooms) > 0 && created.Rooms[0].RoomUnitId != nil) {
+		t.Fatalf("expected unallocated booking to keep RoomUnitId nil")
+	}
+	if created.DiscountAmount != 140000 {
+		t.Fatalf("expected persisted DiscountAmount 140000, got %.0f", created.DiscountAmount)
+	}
+	if len(created.Inclusions) != 1 || created.Inclusions[0].Name != "Breakfast Buffet" || created.Inclusions[0].TotalPrice != 300000 {
+		t.Fatalf("expected auto-hydrated inclusion, got %+v", created.Inclusions)
+	}
+	if len(created.Guests) != 1 || !created.Guests[0].IsPrimary || created.Guests[0].FirstName != "Hansen" {
+		t.Fatalf("expected primary contact synced to Guests tab row, got %+v", created.Guests)
 	}
 }

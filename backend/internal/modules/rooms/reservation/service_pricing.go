@@ -184,6 +184,7 @@ func (s *reservationService) CalculateQuote(req *dto.CalculateQuoteRequest) (*dt
 	roomTotal := 0.0
 	extraPersonTotal := 0.0
 	roomDiscountTotal := 0.0
+	totalGuests := 0
 	anyWeekendActive := false
 
 	for _, rmInput := range roomInputs {
@@ -205,6 +206,7 @@ func (s *reservationService) CalculateQuote(req *dto.CalculateQuoteRequest) (*dt
 		if adults <= 0 {
 			adults = 1
 		}
+		totalGuests += adults + rmInput.Children
 		extraCount := 0
 		if rmInput.ExtraPersonCount != nil {
 			extraCount = *rmInput.ExtraPersonCount
@@ -230,9 +232,10 @@ func (s *reservationService) CalculateQuote(req *dto.CalculateQuoteRequest) (*dt
 			anyWeekendActive = true
 		}
 
+		discAmount, discType := computeRoomDiscount(finalRoomRate, rmInput.Discount, rmInput.DiscountType)
 		roomTotal += finalRoomRate
 		extraPersonTotal += extraCharge
-		roomDiscountTotal += rmInput.Discount
+		roomDiscountTotal += discAmount
 
 		roomBreakdowns = append(roomBreakdowns, dto.RoomQuoteBreakdown{
 			RoomId:            rmInput.RoomId,
@@ -245,7 +248,8 @@ func (s *reservationService) CalculateQuote(req *dto.CalculateQuoteRequest) (*dt
 			WeekendRateActive: wkActive,
 			TotalNight:        totalNight,
 			TotalRate:         finalRoomRate,
-			Discount:          rmInput.Discount,
+			Discount:          discAmount,
+			DiscountType:      discType,
 			ExtraPersonCount:  extraCount,
 			ExtraPersonCharge: extraCharge,
 			AvailableUnits:    len(availUnits),
@@ -257,8 +261,12 @@ func (s *reservationService) CalculateQuote(req *dto.CalculateQuoteRequest) (*dt
 		extraPersonTotal = *req.ExtraPersonTotal
 	}
 
+	mergedExtras, err := s.resolveExtraInputs(mergeExtraInputs(req.Extras, req.Inclusions), totalNight, totalGuests)
+	if err != nil {
+		return nil, err
+	}
 	extrasTotal := 0.0
-	for _, ex := range req.Extras {
+	for _, ex := range mergedExtras {
 		qty := ex.Quantity
 		if qty <= 0 {
 			qty = 1
@@ -313,6 +321,7 @@ func (s *reservationService) CalculateQuote(req *dto.CalculateQuoteRequest) (*dt
 		RoomTotal:           roomTotal,
 		ExtraPersonTotal:    extraPersonTotal,
 		ExtrasTotal:         extrasTotal,
+		InclusionsTotal:     extrasTotal,
 		DiscountTotal:       discountTotal,
 		CreditCardSurcharge: surcharge,
 		IncludeTax:          includeTax,
@@ -379,4 +388,62 @@ func (s *reservationService) recalculateSummary(reservationId string) error {
 	res.UpdatedAt = time.Now()
 
 	return s.reservationRepo.Update(res, reservationId)
+}
+
+func (s *reservationService) ValidateOfferCode(req *dto.ValidateOfferRequest) (*dto.ValidateOfferResponse, error) {
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		return nil, errors.New("offer code is required")
+	}
+	_, _, checkinDate, checkoutDate, totalNight, err := parseBookingDates(req.CheckInDate, req.CheckOutDate)
+	if err != nil {
+		return nil, err
+	}
+
+	pct, fixed, err := s.validateOfferCode(code, checkinDate, totalNight)
+	if err != nil {
+		return &dto.ValidateOfferResponse{
+			Valid:   false,
+			Code:    code,
+			Message: err.Error(),
+		}, nil
+	}
+
+	roomTotal := req.RoomTotal
+	if roomTotal <= 0 && strings.TrimSpace(req.RoomId) != "" {
+		if roomData, rErr := s.roomRepo.GetById(strings.TrimSpace(req.RoomId)); rErr == nil && roomData != nil {
+			_, _, _, _, computedTotal, _ := s.calculateRoomPricing(roomData, req.RoomRateId, checkinDate, checkoutDate, totalNight)
+			roomTotal = computedTotal
+		}
+	}
+
+	discountAmount := fixed
+	discountType := "fixed"
+	if fixed <= 0 && pct > 0 {
+		discountType = "percentage"
+		discountAmount = math.Round(roomTotal * float64(pct) / 100.0)
+	}
+
+	title := code
+	minNights := 1
+	if offerData, oErr := s.roomRepo.GetOfferByCode(code); oErr == nil && offerData != nil {
+		if offerData.Title != "" {
+			title = offerData.Title
+		}
+		if offerData.MinNights > 0 {
+			minNights = offerData.MinNights
+		}
+	}
+
+	return &dto.ValidateOfferResponse{
+		Valid:          true,
+		Code:           code,
+		Title:          title,
+		DiscountType:   discountType,
+		DiscountPct:    pct,
+		DiscountFixed:  fixed,
+		DiscountAmount: discountAmount,
+		MinNights:      minNights,
+		Message:        "Offer code is valid",
+	}, nil
 }

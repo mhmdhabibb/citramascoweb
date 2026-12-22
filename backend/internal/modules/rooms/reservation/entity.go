@@ -6,6 +6,7 @@ import (
 	"citramascoweb-backend/internal/modules/finance"
 	"citramascoweb-backend/internal/modules/guest"
 	"citramascoweb-backend/internal/modules/payment"
+	"citramascoweb-backend/internal/modules/payment_method"
 	"citramascoweb-backend/internal/modules/rooms"
 	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/unit"
@@ -81,6 +82,7 @@ type Reservation struct {
 	BookingSource     string            `gorm:"type:varchar(100);default:'Direct / Walk-in'" json:"booking_source"`
 	Status            ReservationStatus `gorm:"type:varchar(191);default:'pending'" json:"status"`
 	TransactionStatus TransactionStatus `gorm:"type:varchar(191);default:'unpaid'" json:"transaction_status"`
+	PaymentType       string            `gorm:"type:varchar(50)" json:"payment_type"`
 	PaymentMethod     string            `gorm:"type:varchar(191);default:'bank_transfer'" json:"payment_method"`
 	CardType          string            `gorm:"type:varchar(50)" json:"card_type"`
 	CardNumberMasked  string            `gorm:"type:varchar(50)" json:"card_number_masked"`
@@ -140,6 +142,7 @@ type Reservation struct {
 	Rooms               []ReservationRoom                `gorm:"foreignKey:ReservationId" json:"rooms,omitempty"`
 	Guests              []ReservationGuest               `gorm:"foreignKey:ReservationId" json:"guests,omitempty"`
 	Extras              []ReservationExtra               `gorm:"foreignKey:ReservationId" json:"extras,omitempty"`
+	Inclusions          []ReservationExtra               `gorm:"-" json:"inclusions,omitempty"`
 	Payments            []ReservationPayment             `gorm:"foreignKey:ReservationId" json:"payments,omitempty"`
 	PaymentTransactions []payment.Payment                `gorm:"foreignKey:ReservationId" json:"payment_transactions,omitempty"`
 	Transactions        []finance.GeneralJournal         `gorm:"foreignKey:ReservationId" json:"transactions,omitempty"`
@@ -155,12 +158,14 @@ type Reservation struct {
 
 type ReservationTransactionSummary struct {
 	TransactionStatus   string  `json:"transaction_status"`
+	PaymentType         string  `json:"payment_type"`
 	PaymentMethod       string  `json:"payment_method"`
 	CardType            string  `json:"card_type"`
 	CardNumberMasked    string  `json:"card_number_masked"`
 	RoomTotal           float64 `json:"room_total"`
 	ExtraPersonTotal    float64 `json:"extra_person_total"`
 	ExtrasTotal         float64 `json:"extras_total"`
+	InclusionsTotal     float64 `json:"inclusions_total"`
 	DiscountAmount      float64 `json:"discount_amount"`
 	CreditCardSurcharge float64 `json:"credit_card_surcharge"`
 	IncludeTax          bool    `json:"include_tax"`
@@ -188,6 +193,7 @@ type ReservationRoom struct {
 	TotalNight        int                `gorm:"default:1" json:"total_night"`
 	TotalRate         float64            `gorm:"type:decimal(12,2);default:0" json:"total_rate"`
 	Discount          float64            `gorm:"type:decimal(12,2);default:0" json:"discount"`
+	DiscountType      string             `gorm:"type:varchar(20);default:'idr'" json:"discount_type"`
 	Adults            int                `gorm:"default:1" json:"adults"`
 	Children          int                `gorm:"default:0" json:"children"`
 	Infants           int                `gorm:"default:0" json:"infants"`
@@ -281,4 +287,41 @@ type ReservationLog struct {
 	Notes         string    `json:"notes"`
 	HandledById   *string   `gorm:"type:varchar(191)" json:"handled_by_id"`
 	CreatedAt     time.Time `json:"created_at"`
+}
+
+func (ReservationLog) TableName() string {
+	return "reservation_logs"
+}
+
+type Inclusion struct {
+	Id          string         `gorm:"type:varchar(191);primaryKey" json:"id"`
+	Name        string         `gorm:"type:varchar(191);not null" json:"name"`
+	Category    string         `gorm:"type:varchar(100);default:'general'" json:"category"`
+	Description string         `gorm:"type:text" json:"description"`
+	Price       float64        `gorm:"type:decimal(12,2);default:0" json:"price"`
+	Unit        string         `gorm:"type:varchar(50);default:'per_stay'" json:"unit"`
+	IsActive    bool           `gorm:"default:true" json:"is_active"`
+	SortOrder   int            `gorm:"default:0" json:"sort_order"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
+func (Inclusion) TableName() string {
+	return "inclusions"
+}
+
+type ReservationFormOptions struct {
+	Rooms               []rooms.Room                   `json:"rooms"`
+	IdentityTypes       []guest.IdentityType           `json:"identity_types"`
+	PaymentMethods      []payment_method.PaymentMethod `json:"payment_methods"`
+	Channels            []channel.Channel              `json:"channels"`
+	Inclusions          []Inclusion                    `json:"inclusions"`
+	RatePlans           []string                       `json:"rate_plans"`
+	PaymentTypes        []string                       `json:"payment_types"`
+	CardBrands          []string                       `json:"card_brands"`
+	BookingStatuses     []string                       `json:"booking_statuses"`
+	Sources             []string                       `json:"sources"`
+	StandardCheckInTime string                         `json:"standard_check_in_time"`
+	DefaultTaxRate      float64                        `json:"default_tax_rate"`
 }

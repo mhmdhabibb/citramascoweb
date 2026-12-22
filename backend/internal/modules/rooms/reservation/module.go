@@ -30,11 +30,14 @@ func InitModule(db *gorm.DB) *Module {
 
 func (m *Module) ReservationRoutes(router *gin.RouterGroup) {
 	router.GET("/reservations", m.Handler.GetAll)
+	router.POST("/reservations", m.Handler.Store)
+	router.GET("/reservations/form-options", m.Handler.GetFormOptions)
 	router.GET("/reservations/availability", m.Handler.CheckAvailability)
 	router.GET("/reservations/available-units", m.Handler.GetAvailableUnits)
 	router.GET("/reservations/current-by-room-unit", m.Handler.GetCurrentByRoomUnit)
 	router.GET("/reservations/current-by-room-unit/:roomUnitId", m.Handler.GetCurrentByRoomUnit)
 	router.POST("/reservations/quote", m.Handler.CalculateQuote)
+	router.POST("/reservations/validate-offer", m.Handler.ValidateOffer)
 	router.GET("/reservation/:id", m.Handler.GetById)
 
 	res := router.Group("/reservation")
@@ -59,10 +62,13 @@ func (m *Module) ReservationRoutes(router *gin.RouterGroup) {
 	res.POST("/:id/items", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.CreateItem)
 	res.DELETE("/items/:itemId", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.DeleteItem)
 
-	// Reservation Extras
+	// Reservation Extras & Inclusions
 	res.GET("/:id/extras", middlewares.AuthMiddleware(), m.Handler.GetExtras)
 	res.POST("/:id/extras", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.AddExtra)
 	res.DELETE("/:id/extras/:extraId", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.DeleteExtra)
+	res.GET("/:id/inclusions", middlewares.AuthMiddleware(), m.Handler.GetExtras)
+	res.POST("/:id/inclusions", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.AddExtra)
+	res.DELETE("/:id/inclusions/:inclusionId", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.DeleteExtra)
 
 	// Reservation Guests
 	res.GET("/:id/guests", middlewares.AuthMiddleware(), m.Handler.GetGuests)
@@ -73,4 +79,12 @@ func (m *Module) ReservationRoutes(router *gin.RouterGroup) {
 	res.GET("/:id/payments", middlewares.AuthMiddleware(), m.Handler.GetPayments)
 	res.POST("/:id/payments", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception", "finance"), m.Handler.AddPayment)
 	res.DELETE("/payments/:paymentId", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "finance"), m.Handler.DeletePayment)
+
+	// Inclusions Master Catalog
+	inclusions := router.Group("/inclusions")
+	inclusions.GET("", m.Handler.GetInclusions)
+	inclusions.POST("", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.CreateInclusion)
+	inclusions.PATCH("/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.UpdateInclusion)
+	inclusions.PUT("/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "reception"), m.Handler.UpdateInclusion)
+	inclusions.DELETE("/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.DeleteInclusion)
 }

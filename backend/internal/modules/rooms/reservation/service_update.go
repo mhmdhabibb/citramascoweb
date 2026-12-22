@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func applyUpdateContactFields(reservation *Reservation, req *dto.UpdateReservationRequest) error {
+func (s *reservationService) applyUpdateContactFields(reservation *Reservation, req *dto.UpdateReservationRequest) error {
 	var pc dto.PrimaryContactInput
 	if req.PrimaryContact != nil {
 		pc = *req.PrimaryContact
@@ -68,11 +68,17 @@ func applyUpdateContactFields(reservation *Reservation, req *dto.UpdateReservati
 		reservation.IdentityTypeId = req.IdentityTypeId
 	} else if pc.IdentityTypeId != nil {
 		reservation.IdentityTypeId = pc.IdentityTypeId
+	} else if idDocType := firstNonEmpty(req.IdentityTypeName, req.IdDocumentType, pc.IdentityTypeName, pc.IdDocumentType); idDocType != "" {
+		if resolvedId, fallbackOther := s.resolveIdentityType(nil, idDocType); resolvedId != nil {
+			reservation.IdentityTypeId = resolvedId
+		} else if fallbackOther != "" {
+			reservation.IdentityTypeOther = fallbackOther
+		}
 	}
-	if strings.TrimSpace(req.IdentityTypeOther) != "" {
-		reservation.IdentityTypeOther = strings.TrimSpace(req.IdentityTypeOther)
+	if v := firstNonEmpty(req.IdentityTypeOther, pc.IdentityTypeOther); v != "" {
+		reservation.IdentityTypeOther = v
 	}
-	if v := firstNonEmpty(req.IdentityNumber, pc.IdentityNumber); v != "" {
+	if v := firstNonEmpty(req.IdentityNumber, req.IdDocumentNumber, pc.IdentityNumber, pc.IdDocumentNumber); v != "" {
 		reservation.IdentityNumber = v
 	}
 	if strings.TrimSpace(req.PurposeOfStay) != "" {
@@ -228,6 +234,7 @@ func (s *reservationService) applyUpdateRooms(
 			roomGuests = append(roomGuests, buildReservationGuestRow(id, &roomRowId, gIn))
 		}
 
+		discAmount, discType := computeRoomDiscount(finalRoomRate, rmIn.Discount, rmIn.DiscountType)
 		newRooms = append(newRooms, ReservationRoom{
 			Id:                roomRowId,
 			ReservationId:     id,
@@ -240,7 +247,8 @@ func (s *reservationService) applyUpdateRooms(
 			WeekendRateActive: wkActive,
 			TotalNight:        totalNight,
 			TotalRate:         finalRoomRate,
-			Discount:          rmIn.Discount,
+			Discount:          discAmount,
+			DiscountType:      discType,
 			Adults:            adults,
 			Children:          rmIn.Children,
 			Infants:           rmIn.Infants,
@@ -254,7 +262,7 @@ func (s *reservationService) applyUpdateRooms(
 
 		roomTotal += finalRoomRate
 		extraPersonTotal += extraCharge
-		roomDiscountTotal += rmIn.Discount
+		roomDiscountTotal += discAmount
 		totalAdults += adults
 		totalChildren += rmIn.Children
 		totalInfants += rmIn.Infants
@@ -391,7 +399,7 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 	if req.KeepCurrentRates != nil {
 		reservation.KeepCurrentRates = *req.KeepCurrentRates
 	}
-	if err := applyUpdateContactFields(reservation, req); err != nil {
+	if err := s.applyUpdateContactFields(reservation, req); err != nil {
 		return nil, err
 	}
 
@@ -432,10 +440,18 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 	}
 	reservation.WeekendRateActive = anyWeekendActive
 
-	if req.Extras != nil {
-		newExtras := make([]ReservationExtra, 0, len(req.Extras))
+	if req.Extras != nil || req.Inclusions != nil {
+		childrenCount := 0
+		if reservation.NumberOfChildren != nil {
+			childrenCount = *reservation.NumberOfChildren
+		}
+		mergedExtras, err := s.resolveExtraInputs(mergeExtraInputs(req.Extras, req.Inclusions), totalNight, reservation.NumberOfAdult+childrenCount)
+		if err != nil {
+			return nil, err
+		}
+		newExtras := make([]ReservationExtra, 0, len(mergedExtras))
 		extrasSum := 0.0
-		for _, exIn := range req.Extras {
+		for _, exIn := range mergedExtras {
 			ex := buildReservationExtra(id, exIn)
 			extrasSum += ex.TotalPrice
 			newExtras = append(newExtras, ex)
@@ -467,36 +483,48 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 		return nil, err
 	}
 
-	if req.Status != "" {
-		if !isValidReservationStatus(req.Status) {
-			return nil, fmt.Errorf("invalid reservation status '%s'", req.Status)
+	if statusInput := firstNonEmpty(req.Status, req.BookingStatus); statusInput != "" {
+		if !isValidReservationStatus(statusInput) {
+			return nil, fmt.Errorf("invalid reservation status '%s'", statusInput)
 		}
-		reservation.Status = ReservationStatus(strings.ToLower(strings.TrimSpace(req.Status)))
+		reservation.Status = ReservationStatus(strings.ToLower(strings.TrimSpace(statusInput)))
 	}
 	if req.ChannelId != nil {
 		reservation.ChannelId = req.ChannelId
 	}
-	if req.BookingSource != "" {
-		reservation.BookingSource = req.BookingSource
+	if bs := firstNonEmpty(req.BookingSource, req.ReservationSource, req.Source); bs != "" {
+		reservation.BookingSource = bs
+	}
+	if req.PaymentType != "" {
+		reservation.PaymentType = strings.TrimSpace(req.PaymentType)
 	}
 	if req.PaymentMethod != "" {
 		reservation.PaymentMethod = req.PaymentMethod
+	} else if req.PaymentType != "" && reservation.PaymentMethod == "" {
+		reservation.PaymentMethod = strings.TrimSpace(req.PaymentType)
 	}
 	var payCard dto.PaymentCardInput
 	if req.PaymentCard != nil {
 		payCard = *req.PaymentCard
 	}
-	if ct := firstNonEmpty(req.CardType, req.PaymentCardType, payCard.CardType); ct != "" {
+	if ct := firstNonEmpty(req.CardType, req.CardBrand, req.PaymentCardType, payCard.CardType); ct != "" {
 		reservation.CardType = ct
 	}
 	if cn := firstNonEmpty(req.CardNumber, req.CardNumberMasked, req.CardLast4, req.PaymentCardNumber, payCard.CardNumber, payCard.CardNumberMasked, payCard.CardLast4, payCard.PaymentCardNumber); cn != "" {
 		reservation.CardNumberMasked = maskCardNumber(cn)
+		if reservation.CardType == "" {
+			if brand := detectCardBrand(cn); brand != "" {
+				reservation.CardType = brand
+			}
+		}
 	}
 	if req.IsEarlyCheckin != nil {
 		reservation.IsEarlyCheckin = req.IsEarlyCheckin
 	}
 	if req.EstimatedArrivalTime != nil {
 		reservation.EstimatedArrivalTime = req.EstimatedArrivalTime
+	} else if arr := trimNonEmptyPtr(req.CheckInTime, req.ArrivalTime); arr != nil {
+		reservation.EstimatedArrivalTime = arr
 	}
 	if req.EstimatedCheckoutTime != nil {
 		reservation.EstimatedCheckoutTime = req.EstimatedCheckoutTime
@@ -504,8 +532,8 @@ func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest
 	if len(req.RoomPreferences) > 0 {
 		reservation.RoomPreferences = strings.Join(req.RoomPreferences, ", ")
 	}
-	if req.SpecialRequests != "" {
-		reservation.SpecialRequests = req.SpecialRequests
+	if sr := firstNonEmpty(req.SpecialRequests, req.GuestComments, req.Comments); sr != "" {
+		reservation.SpecialRequests = sr
 	}
 	if req.Notes != "" {
 		reservation.Notes = req.Notes

@@ -1,8 +1,10 @@
 package reservation
 
 import (
+	"citramascoweb-backend/internal/modules/channel"
 	"citramascoweb-backend/internal/modules/guest"
 	"citramascoweb-backend/internal/modules/payment"
+	"citramascoweb-backend/internal/modules/payment_method"
 	"citramascoweb-backend/internal/modules/pricing"
 	"citramascoweb-backend/internal/modules/rooms"
 	"citramascoweb-backend/internal/modules/rooms/rate"
@@ -45,9 +47,18 @@ type ReservationRepositoryInterface interface {
 	GetRoomRateById(id string) (*rate.RoomRate, error)
 	GetDailyRatesByRoomAndRange(roomTypeId string, startDate, endDate time.Time) ([]pricing.DailyRoomRate, error)
 	GetGuestById(id string) (*guest.Guest, error)
+	GetIdentityTypeByName(name string) (*guest.IdentityType, error)
 	FindGuestByEmailOrPhone(email, phone string) (*guest.Guest, error)
 	CreateGuestProfile(g *guest.Guest) error
 	UpdateGuestProfile(g *guest.Guest) error
+	GetFormOptions() (*ReservationFormOptions, error)
+
+	// Inclusions catalog
+	ListInclusions(activeOnly bool) ([]Inclusion, error)
+	GetInclusionById(id string) (*Inclusion, error)
+	CreateInclusion(inc *Inclusion) error
+	UpdateInclusion(inc *Inclusion, id string) error
+	DeleteInclusion(id string) error
 
 	// Extras
 	GetExtrasByReservationId(reservationId string) ([]ReservationExtra, error)
@@ -154,14 +165,17 @@ func populateTransactionSummary(res *Reservation) {
 	if roomTotal <= 0 && res.Price > 0 && res.TotalNight > 0 {
 		roomTotal = float64(res.Price * res.TotalNight)
 	}
+	res.Inclusions = res.Extras
 	res.TransactionSummary = &ReservationTransactionSummary{
 		TransactionStatus:   string(res.TransactionStatus),
+		PaymentType:         res.PaymentType,
 		PaymentMethod:       res.PaymentMethod,
 		CardType:            res.CardType,
 		CardNumberMasked:    res.CardNumberMasked,
 		RoomTotal:           roomTotal,
 		ExtraPersonTotal:    res.ExtraPersonTotal,
 		ExtrasTotal:         res.ExtrasTotal,
+		InclusionsTotal:     res.ExtrasTotal,
 		DiscountAmount:      res.DiscountAmount,
 		CreditCardSurcharge: res.CreditCardSurcharge,
 		IncludeTax:          res.IncludeTax,
@@ -234,11 +248,58 @@ func (r *reservationRepo) GetCurrentByRoomNumber(roomNumber string) (*Reservatio
 	return r.GetCurrentByRoomUnitId(roomUnitID)
 }
 
+func buildUnifiedPaymentRecord(res *Reservation, p ReservationPayment, payNum string) payment.Payment {
+	payType := payment.PaymentTypePartial
+	if res != nil && res.TotalAmount > 0 && p.Amount >= res.TotalAmount {
+		payType = payment.PaymentTypeFullPayment
+	} else if p.Amount > 0 {
+		payType = payment.PaymentTypeDeposit
+	}
+	paidAt := p.PaidAt
+	if paidAt.IsZero() {
+		paidAt = time.Now()
+	}
+	payStatus := payment.PaymentStatusPaid
+	if strings.EqualFold(p.Status, "pending") {
+		payStatus = payment.PaymentStatusPending
+	} else if strings.EqualFold(p.Status, "refunded") {
+		payStatus = payment.PaymentStatusRefunded
+	}
+	var guestId *string
+	resId := p.ReservationId
+	if res != nil {
+		guestId = res.GuestId
+		if resId == "" {
+			resId = res.Id
+		}
+	}
+	return payment.Payment{
+		Id:               uuid.New().String(),
+		PaymentNumber:    payNum,
+		ReservationId:    resId,
+		GuestId:          guestId,
+		PaymentType:      payType,
+		PaymentMethod:    p.PaymentMethod,
+		CardType:         p.CardType,
+		CardNumberMasked: p.CardNumberMasked,
+		ReferenceNumber:  p.ReferenceNumber,
+		Notes:            p.Notes,
+		Currency:         "IDR",
+		Amount:           p.Amount,
+		NetAmount:        p.Amount,
+		Status:           payStatus,
+		PaidAt:           &paidAt,
+		HandledById:      p.HandledById,
+		CreatedAt:        time.Now(),
+		UpdatedAt:        time.Now(),
+	}
+}
+
 func (r *reservationRepo) Create(reservation *Reservation) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit(
 			"Room", "RoomUnit", "Channel", "Guest", "IdentityType",
-			"Rooms", "Guests", "Extras", "Payments", "PaymentTransactions", "Transactions", "TransactionSummary", "AccessCredentials", "Items", "Logs",
+			"Rooms", "Guests", "Extras", "Inclusions", "Payments", "PaymentTransactions", "Transactions", "TransactionSummary", "AccessCredentials", "Items", "Logs",
 		).Create(reservation).Error; err != nil {
 			return err
 		}
@@ -282,32 +343,12 @@ func (r *reservationRepo) Create(reservation *Reservation) error {
 			if err := tx.Create(&p).Error; err != nil {
 				return err
 			}
-			// Mirror initial deposit/payment into unified payments table
-			payType := payment.PaymentTypePartial
-			if reservation.TotalAmount > 0 && p.Amount >= reservation.TotalAmount {
-				payType = payment.PaymentTypeFullPayment
-			} else if p.Amount > 0 {
-				payType = payment.PaymentTypeDeposit
+			payNum := fmt.Sprintf("PAY-%s-%s", time.Now().Format("20060102"), reservation.Code)
+			if i > 0 {
+				payNum = fmt.Sprintf("%s-%d", payNum, i+1)
 			}
-			paidAt := p.PaidAt
-			tx.Omit("PaymentMethodRef").Create(&payment.Payment{
-				Id:               uuid.New().String(),
-				PaymentNumber:    fmt.Sprintf("PAY-%s-%s", time.Now().Format("20060102"), reservation.Code),
-				ReservationId:    reservation.Id,
-				GuestId:          reservation.GuestId,
-				PaymentType:      payType,
-				PaymentMethod:    p.PaymentMethod,
-				CardType:         p.CardType,
-				CardNumberMasked: p.CardNumberMasked,
-				Currency:         "IDR",
-				Amount:           p.Amount,
-				NetAmount:        p.Amount,
-				Status:           payment.PaymentStatusPaid,
-				PaidAt:           &paidAt,
-				HandledById:      p.HandledById,
-				CreatedAt:        time.Now(),
-				UpdatedAt:        time.Now(),
-			})
+			unified := buildUnifiedPaymentRecord(reservation, p, payNum)
+			tx.Omit("PaymentMethodRef").Create(&unified)
 		}
 
 		// Lock physical room_units when reservation covers today or is checked-in
@@ -380,7 +421,7 @@ func (r *reservationRepo) Update(reservation *Reservation, id string) error {
 		Omit(
 			"Id", "CreatedAt", "DeletedAt",
 			"Room", "RoomUnit", "Channel", "Guest", "IdentityType",
-			"Rooms", "Guests", "Extras", "Payments", "PaymentTransactions", "Transactions", "TransactionSummary", "AccessCredentials", "Items", "Logs",
+			"Rooms", "Guests", "Extras", "Inclusions", "Payments", "PaymentTransactions", "Transactions", "TransactionSummary", "AccessCredentials", "Items", "Logs",
 		).
 		Updates(reservation).Error
 }
@@ -1067,6 +1108,80 @@ func (r *reservationRepo) UpdateGuestProfile(g *guest.Guest) error {
 	return r.db.Save(g).Error
 }
 
+func (r *reservationRepo) GetIdentityTypeByName(name string) (*guest.IdentityType, error) {
+	var idType guest.IdentityType
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if err := r.db.Where("LOWER(name) = ? AND deleted_at IS NULL", strings.ToLower(trimmed)).First(&idType).Error; err != nil {
+		return nil, err
+	}
+	return &idType, nil
+}
+
+func (r *reservationRepo) GetFormOptions() (*ReservationFormOptions, error) {
+	var rms []rooms.Room
+	_ = r.db.Preload("Category").Preload("Type").Preload("RoomRate").Where("deleted_at IS NULL").Order("name asc").Find(&rms).Error
+
+	var idTypes []guest.IdentityType
+	_ = r.db.Where("deleted_at IS NULL").Order("name asc").Find(&idTypes).Error
+
+	var payMethods []payment_method.PaymentMethod
+	_ = r.db.Where("is_active = ? AND deleted_at IS NULL", true).Order("sort_order asc, name asc").Find(&payMethods).Error
+
+	var channels []channel.Channel
+	_ = r.db.Order("name asc").Find(&channels).Error
+
+	var inclusions []Inclusion
+	_ = r.db.Where("is_active = ? AND deleted_at IS NULL", true).Order("sort_order asc, name asc").Find(&inclusions).Error
+
+	return &ReservationFormOptions{
+		Rooms:               rms,
+		IdentityTypes:       idTypes,
+		PaymentMethods:      payMethods,
+		Channels:            channels,
+		Inclusions:          inclusions,
+		RatePlans:           []string{"Standard rate", "Corporate rate", "Promo rate", "Member rate"},
+		PaymentTypes:        []string{"Credit Card", "Debit Card", "Bank Transfer", "Cash", "QRIS / E-Wallet", "OTA Collect"},
+		CardBrands:          []string{"Visa", "Mastercard", "JCB", "Amex"},
+		BookingStatuses:     []string{string(ReservationStatusConfirmed), string(ReservationStatusPending), string(ReservationStatusCheckedIn)},
+		Sources:             []string{"Personal", "Direct / Walk-in", "Website", "Corporate", "Travel Agent", "Traveloka", "Booking.com", "Agoda"},
+		StandardCheckInTime: "14:00",
+		DefaultTaxRate:      11.0,
+	}, nil
+}
+
+func (r *reservationRepo) ListInclusions(activeOnly bool) ([]Inclusion, error) {
+	var list []Inclusion
+	q := r.db.Model(&Inclusion{})
+	if activeOnly {
+		q = q.Where("is_active = ?", true)
+	}
+	err := q.Order("sort_order asc, name asc").Find(&list).Error
+	return list, err
+}
+
+func (r *reservationRepo) GetInclusionById(id string) (*Inclusion, error) {
+	var inc Inclusion
+	if err := r.db.Where("id = ?", id).First(&inc).Error; err != nil {
+		return nil, err
+	}
+	return &inc, nil
+}
+
+func (r *reservationRepo) CreateInclusion(inc *Inclusion) error {
+	return r.db.Create(inc).Error
+}
+
+func (r *reservationRepo) UpdateInclusion(inc *Inclusion, id string) error {
+	return r.db.Model(&Inclusion{}).Where("id = ?", id).Save(inc).Error
+}
+
+func (r *reservationRepo) DeleteInclusion(id string) error {
+	return r.db.Where("id = ?", id).Delete(&Inclusion{}).Error
+}
+
 // ---------------------------------------------------------------------------
 // Extras, Guests, Payments, Logs & Items
 // ---------------------------------------------------------------------------
@@ -1113,8 +1228,30 @@ func (r *reservationRepo) GetPaymentById(id string) (*ReservationPayment, error)
 	return &p, nil
 }
 
-func (r *reservationRepo) CreatePayment(payment *ReservationPayment) error {
-	return r.db.Create(payment).Error
+func (r *reservationRepo) CreatePayment(p *ReservationPayment) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(p).Error; err != nil {
+			return err
+		}
+		var res Reservation
+		var resPtr *Reservation
+		code := p.ReservationId
+		if err := tx.Where("id = ?", p.ReservationId).First(&res).Error; err == nil {
+			resPtr = &res
+			if res.Code != "" {
+				code = res.Code
+			}
+		}
+		var existingCount int64
+		tx.Model(&payment.Payment{}).Where("reservation_id = ?", p.ReservationId).Count(&existingCount)
+		payNum := fmt.Sprintf("PAY-%s-%s", time.Now().Format("20060102"), code)
+		if existingCount > 0 {
+			payNum = fmt.Sprintf("%s-%d", payNum, existingCount+1)
+		}
+		unified := buildUnifiedPaymentRecord(resPtr, *p, payNum)
+		tx.Omit("PaymentMethodRef").Create(&unified)
+		return nil
+	})
 }
 
 func (r *reservationRepo) DeletePayment(id string) error {

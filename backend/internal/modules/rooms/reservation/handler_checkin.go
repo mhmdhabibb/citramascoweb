@@ -4,6 +4,7 @@ import (
 	"citramascoweb-backend/internal/dto"
 	"log"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
@@ -145,4 +146,43 @@ func (h *reservationHandler) DownloadCheckInDocx(c *gin.Context) {
 	}
 	c.Header("Content-Disposition", "attachment; filename=\""+filename+"\"")
 	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docxBytes)
+}
+
+func (h *reservationHandler) GetFormOptions(c *gin.Context) {
+	checkInDate := c.Query("check_in_date")
+	checkOutDate := c.Query("check_out_date")
+	opts, err := h.reservationService.GetFormOptions(checkInDate, checkOutDate)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": opts})
+}
+
+func (h *reservationHandler) ValidateOffer(c *gin.Context) {
+	var req dto.ValidateOfferRequest
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+	} else {
+		req.Code = c.Query("code")
+		req.RoomId = c.Query("room_id")
+		if rateId := c.Query("room_rate_id"); rateId != "" {
+			req.RoomRateId = &rateId
+		}
+		req.CheckInDate = c.Query("check_in_date")
+		req.CheckOutDate = c.Query("check_out_date")
+		if rt, err := strconv.ParseFloat(c.Query("room_total"), 64); err == nil {
+			req.RoomTotal = rt
+		}
+	}
+
+	resp, err := h.reservationService.ValidateOfferCode(&req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": resp})
 }

@@ -63,7 +63,7 @@ func main() {
 		&channel.Channel{},
 		&offer.Offer{}, &offer.OfferUsage{},
 		&payment_method.PaymentMethod{}, &payment.Payment{}, &payment.PaymentWebhookLog{},
-		&reservation.Reservation{}, &reservation.ReservationRoom{}, &reservation.ReservationGuest{}, &reservation.ReservationExtra{}, &reservation.ReservationPayment{}, &reservation.ReservationItem{}, &reservation.ReservationLog{},
+		&reservation.Reservation{}, &reservation.ReservationRoom{}, &reservation.ReservationGuest{}, &reservation.ReservationExtra{}, &reservation.ReservationPayment{}, &reservation.ReservationItem{}, &reservation.ReservationLog{}, &reservation.Inclusion{},
 		&smartlock.RoomAccessCredential{}, &smartlock.RoomAccessLog{},
 		&sla.SLAPolicy{}, &sla.OperationalTask{}, &sla.StaffSLAPerformanceDaily{},
 		&housekeeping.HousekeepingTask{}, &housekeeping.HousekeepingTaskAssignee{},
