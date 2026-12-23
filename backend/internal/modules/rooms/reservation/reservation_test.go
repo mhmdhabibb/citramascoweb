@@ -820,7 +820,7 @@ func TestStoreSavesOrganizationCityPostalCodeAndCardWithAutofillGuest(t *testing
 	}
 }
 
-func TestAutoGenerateKeyAccessOnNewReservation(t *testing.T) {
+func TestNoAutoGenerateKeyAccessOnNewReservation(t *testing.T) {
 	resRepo := newMockReservationRepo()
 	resRepo.availUnits = []unit.RoomUnit{
 		{Id: "unit-101", RoomId: "room-1", RoomNumber: "101", Status: "available", IsActive: true},
@@ -852,12 +852,8 @@ func TestAutoGenerateKeyAccessOnNewReservation(t *testing.T) {
 	if created.RoomUnitId == nil || *created.RoomUnitId != "unit-101" {
 		t.Fatalf("expected auto-assigned unit-101, got %v", created.RoomUnitId)
 	}
-	if len(created.AccessCredentials) != 1 {
-		t.Fatalf("expected 1 auto-generated access credential on creation, got %d", len(created.AccessCredentials))
-	}
-	cred := created.AccessCredentials[0]
-	if cred.Status != "active" || cred.CredentialType != "passcode" || cred.CredentialValue == "" {
-		t.Errorf("unexpected credential: %+v", cred)
+	if len(created.AccessCredentials) != 0 {
+		t.Fatalf("expected 0 auto-generated access credentials on creation, got %d", len(created.AccessCredentials))
 	}
 	if created.TransactionSummary == nil || created.TransactionSummary.GrandTotal <= 0 {
 		t.Errorf("expected populated TransactionSummary, got %+v", created.TransactionSummary)

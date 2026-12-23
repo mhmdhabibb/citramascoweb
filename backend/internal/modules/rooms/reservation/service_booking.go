@@ -664,7 +664,7 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 	}
 
 	keepRates := req.KeepCurrentRates != nil && *req.KeepCurrentRates
-	leadTimeDays := int(checkinDate.Sub(time.Now().Truncate(24 * time.Hour)).Hours() / 24)
+	leadTimeDays := int(checkinDate.Sub(time.Now().Truncate(24*time.Hour)).Hours() / 24)
 	if leadTimeDays < 0 {
 		leadTimeDays = 0
 	}
@@ -842,8 +842,6 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 	if err := s.reservationRepo.Create(newReservation); err != nil {
 		return nil, err
 	}
-
-	s.generateAccessCredentialsForReservation(newReservation)
 
 	if newReservation.Deposit > 0 && s.notifier != nil {
 		_ = s.notifier.NotifyFinanceDeposit(newReservation.Deposit, newReservation.FullName, newReservation.Code, newReservation.Id)
