@@ -19,18 +19,25 @@ type roomService struct {
 	notifService *notification.NotificationService
 }
 
+// NewRoomService creates a roomService backed by roomRepo and an optional
+// notifService for room status change notifications.
 func NewRoomService(roomRepo RoomRepositoryInterface, notifService *notification.NotificationService) *roomService {
 	return &roomService{roomRepo: roomRepo, notifService: notifService}
 }
 
+// GetAll returns all rooms from the repository.
 func (s *roomService) GetAll() ([]Room, error) {
 	return s.roomRepo.GetAll()
 }
 
+// GetById returns a single room matching id from the repository.
 func (s *roomService) GetById(id string) (*Room, error) {
 	return s.roomRepo.GetById(id)
 }
 
+// normalizeRoomStatus maps user-supplied status strings (including aliases such
+// as "available", "clean", and "disabled") to a canonical RoomStatus value.
+// Returns an error for unrecognized values.
 func normalizeRoomStatus(raw string) (RoomStatus, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "active", "available", "clean":
@@ -46,6 +53,8 @@ func normalizeRoomStatus(raw string) (RoomStatus, error) {
 	}
 }
 
+// collectPhotoUrls merges an optional primary URL and extra URLs into a slice,
+// trimming whitespace and removing empty strings and duplicates of primary.
 func collectPhotoUrls(primary string, extra []string) []string {
 	urls := make([]string, 0, len(extra)+1)
 	if primary != "" {
@@ -60,6 +69,8 @@ func collectPhotoUrls(primary string, extra []string) []string {
 	return urls
 }
 
+// buildRoomPhotos constructs RoomPhoto entities for roomId starting at sort
+// order existingCount, marking the first photo primary when existingCount is 0.
 func buildRoomPhotos(roomId string, urls []string, existingCount int, now time.Time) []RoomPhoto {
 	photos := make([]RoomPhoto, 0, len(urls))
 	for i, u := range urls {
@@ -75,6 +86,9 @@ func buildRoomPhotos(roomId string, urls []string, existingCount int, now time.T
 	return photos
 }
 
+// Store validates req, resolves pricing from RoomRate when provided, generates
+// a unique code and default name, enforces MaxRoomPhotos, persists the room
+// along with optional facilities and photos, and returns the reloaded Room.
 func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 	now := time.Now()
 	code, err := utils.GenerateRandomNumberCode(6)
@@ -193,6 +207,9 @@ func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 	return s.roomRepo.GetById(roomId)
 }
 
+// Update loads the room by id, applies non-empty fields from req, validates
+// RoomRate, status, and MaxRoomPhotos limits, persists changes, syncs
+// facilities/photos when provided, and returns the reloaded Room.
 func (s *roomService) Update(id string, req *dto.UpdateRoomRequest) (*Room, error) {
 	room, err := s.roomRepo.GetById(id)
 	if err != nil {
@@ -294,6 +311,7 @@ func (s *roomService) Update(id string, req *dto.UpdateRoomRequest) (*Room, erro
 	return s.roomRepo.GetById(id)
 }
 
+// Delete removes the room matching id via the repository.
 func (s *roomService) Delete(id string) error {
 	return s.roomRepo.Delete(id)
 }

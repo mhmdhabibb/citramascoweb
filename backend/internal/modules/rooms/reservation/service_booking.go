@@ -36,6 +36,8 @@ type resolvedContact struct {
 	BookedBy          string
 }
 
+// parseBookingDates validates and parses check-in and check-out date strings into CustomDate and time.Time values,
+// ensuring check-out is after check-in and returning the total number of nights.
 func parseBookingDates(checkInStr, checkOutStr string) (*dto.CustomDate, *dto.CustomDate, time.Time, time.Time, int, error) {
 	if checkInStr == "" {
 		return nil, nil, time.Time{}, time.Time{}, 0, errors.New("check-in date is required")
@@ -62,6 +64,9 @@ func parseBookingDates(checkInStr, checkOutStr string) (*dto.CustomDate, *dto.Cu
 	return checkinCustom, checkoutCustom, checkinDate, checkoutDate, totalNight, nil
 }
 
+// resolveStoreContact extracts and validates primary guest contact details from a CreateReservationRequest,
+// autofills missing fields from an existing guest profile when GuestId is provided, defaults Country/Nationality,
+// and synchronizes the guest profile record.
 func (s *reservationService) resolveStoreContact(req *dto.CreateReservationRequest) (*resolvedContact, error) {
 	var pc dto.PrimaryContactInput
 	if req.PrimaryContact != nil {
@@ -152,6 +157,7 @@ func (s *reservationService) resolveStoreContact(req *dto.CreateReservationReque
 	return c, nil
 }
 
+// fillContactFromGuest populates empty fields on c using values from the existing guest record g.
 func fillContactFromGuest(c *resolvedContact, g *guest.Guest) {
 	if c.Title == "" {
 		c.Title = g.Title
@@ -203,6 +209,8 @@ func fillContactFromGuest(c *resolvedContact, g *guest.Guest) {
 	}
 }
 
+// syncStoreGuestProfile updates existingGuest with newly provided contact details, or finds/creates a guest profile
+// when saveFlag is true or both phone and first name are present.
 func (s *reservationService) syncStoreGuestProfile(c *resolvedContact, existingGuest *guest.Guest, saveFlag *bool) {
 	applyFields := func(g *guest.Guest) bool {
 		changed := false
@@ -296,6 +304,9 @@ type builtRoomLines struct {
 	AnyWeekendActive  bool
 }
 
+// buildStoreRoomLines normalizes single-room or multi-room booking inputs, validates room and unit availability,
+// auto-assigns physical units when unallocated is false, calculates nightly pricing, extra person charges, and discounts,
+// and returns the aggregated builtRoomLines.
 func (s *reservationService) buildStoreRoomLines(
 	reservationId string,
 	req *dto.CreateReservationRequest,
@@ -487,6 +498,8 @@ func (s *reservationService) buildStoreRoomLines(
 	return res, nil
 }
 
+// Store validates and creates a new reservation with room lines, guests, extras, offer discounts, tax, and payment records.
+// It also generates smartlock access credentials, sends deposit notifications, decrements offer quota, and dispatches confirmation email asynchronously.
 func (s *reservationService) Store(req *dto.CreateReservationRequest, userId string) (*Reservation, error) {
 	checkinCustom, checkoutCustom, checkinDate, checkoutDate, totalNight, err := parseBookingDates(req.CheckInDate, req.CheckOutDate)
 	if err != nil {

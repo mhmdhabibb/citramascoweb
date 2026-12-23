@@ -13,14 +13,18 @@ import (
 // RoomStatus Service
 // ---------------------------------------------------------------------------
 
+// GetAllStatuses returns all room status master records.
 func (s *roomUnitService) GetAllStatuses() ([]RoomStatus, error) {
 	return s.repo.GetAllStatuses()
 }
 
+// GetStatusById returns a single room status master record matching id.
 func (s *roomUnitService) GetStatusById(id string) (*RoomStatus, error) {
 	return s.repo.GetStatusById(id)
 }
 
+// CreateStatus validates and uppercases req.Code, ensures req.Name is present,
+// rejects duplicate codes, defaults IsActive to true, and persists the RoomStatus.
 func (s *roomUnitService) CreateStatus(req *dto.CreateRoomStatusRequest) error {
 	code := strings.ToUpper(strings.TrimSpace(req.Code))
 	if code == "" {
@@ -54,6 +58,8 @@ func (s *roomUnitService) CreateStatus(req *dto.CreateRoomStatusRequest) error {
 	return s.repo.CreateStatus(status)
 }
 
+// UpdateStatusModel loads the status by id, enforces code uniqueness when changed,
+// applies non-empty updates and optional IsActive, and persists the record.
 func (s *roomUnitService) UpdateStatusModel(id string, req *dto.UpdateRoomStatusRequest) error {
 	existing, err := s.repo.GetStatusById(id)
 	if err != nil {
@@ -85,6 +91,7 @@ func (s *roomUnitService) UpdateStatusModel(id string, req *dto.UpdateRoomStatus
 	return s.repo.UpdateStatusModel(existing, id)
 }
 
+// DeleteStatus verifies the room status matching id exists before deleting it.
 func (s *roomUnitService) DeleteStatus(id string) error {
 	_, err := s.repo.GetStatusById(id)
 	if err != nil {
@@ -93,6 +100,8 @@ func (s *roomUnitService) DeleteStatus(id string) error {
 	return s.repo.DeleteStatus(id)
 }
 
+// SeedDefaultRoomStatuses inserts the standard hotel room status codes
+// (VC, VD, OC, OD, OOO, OOS, DND, SO) if they do not already exist.
 func SeedDefaultRoomStatuses(db *gorm.DB) {
 	defaults := []struct {
 		Code        string

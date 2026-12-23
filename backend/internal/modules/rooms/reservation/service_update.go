@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 )
 
+// applyUpdateContactFields applies any non-empty guest contact, identity, and booking metadata fields
+// from req onto reservation, parsing DateOfBirth when supplied.
 func (s *reservationService) applyUpdateContactFields(reservation *Reservation, req *dto.UpdateReservationRequest) error {
 	var pc dto.PrimaryContactInput
 	if req.PrimaryContact != nil {
@@ -90,6 +92,8 @@ func (s *reservationService) applyUpdateContactFields(reservation *Reservation, 
 	return nil
 }
 
+// applyUpdateRooms updates either single-room legacy fields or replaces all reservation_rooms lines from req,
+// checking physical unit availability and computing updated room, extra person, discount, and weekend-rate totals.
 func (s *reservationService) applyUpdateRooms(
 	id string,
 	reservation *Reservation,
@@ -282,6 +286,8 @@ func (s *reservationService) applyUpdateRooms(
 	return roomTotal, extraPersonTotal, roomDiscountTotal, anyWeekendActive, nil
 }
 
+// applyUpdateOfferAndTotals reconciles offer code changes and quotas, applies surcharge, discounts, tax,
+// received payments, balance due, and transaction status onto reservation.
 func (s *reservationService) applyUpdateOfferAndTotals(
 	reservation *Reservation,
 	req *dto.UpdateReservationRequest,
@@ -391,6 +397,8 @@ func (s *reservationService) applyUpdateOfferAndTotals(
 	return nil
 }
 
+// Update updates an existing reservation identified by id with contact, date, room, extras, guests,
+// offer, payment, status, and note fields from req, then persists and refreshes smartlock credentials.
 func (s *reservationService) Update(id string, req *dto.UpdateReservationRequest) (*Reservation, error) {
 	reservation, err := s.reservationRepo.GetById(id)
 	if err != nil {

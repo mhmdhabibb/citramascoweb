@@ -46,6 +46,7 @@ type serviceRequestService struct {
 	notifService *notification.NotificationService
 }
 
+// NewServiceRequestService creates a new ServiceRequestServiceInterface with the given repositories and optional notifier.
 func NewServiceRequestService(
 	repo ServiceRequestRepositoryInterface,
 	roomRepo rooms.RoomRepositoryInterface,
@@ -58,6 +59,7 @@ func NewServiceRequestService(
 	}
 }
 
+// CreateRequest verifies the room exists, sets default priority (urgent for broken items, medium otherwise), creates the request, and notifies frontdesk.
 func (s *serviceRequestService) CreateRequest(dto *CreateServiceRequestDto, userId string) (*ServiceRequest, error) {
 	room, err := s.roomRepo.GetById(dto.RoomId)
 	if err != nil {
@@ -116,14 +118,17 @@ func (s *serviceRequestService) CreateRequest(dto *CreateServiceRequestDto, user
 	return req, nil
 }
 
+// GetAll returns all service requests matching the optional status filter.
 func (s *serviceRequestService) GetAll(status string) ([]ServiceRequest, error) {
 	return s.repo.GetAll(status)
 }
 
+// GetById retrieves a single service request by its ID.
 func (s *serviceRequestService) GetById(id string) (*ServiceRequest, error) {
 	return s.repo.GetById(id)
 }
 
+// AssignToHousekeeping forwards an existing service request to housekeeping and sends a dirty-room notification when a notifier is configured.
 func (s *serviceRequestService) AssignToHousekeeping(id string, dto *AssignTaskDto) error {
 	item, err := s.repo.GetById(id)
 	if err != nil {

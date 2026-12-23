@@ -11,10 +11,14 @@ type authHandler struct {
 	service AuthService
 }
 
+// NewAuthHandler creates a new authHandler backed by the provided AuthService.
 func NewAuthHandler(service AuthService) *authHandler {
 	return &authHandler{service: service}
 }
 
+// SignIn handles POST sign-in requests by validating the JSON body (SignInRequest),
+// authenticating through the AuthService, and returning 200 with the session payload,
+// 400 for invalid input, or 401 when authentication fails.
 func (h *authHandler) SignIn(c *gin.Context) {
 	var req SignInRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -43,6 +47,9 @@ func (h *authHandler) SignIn(c *gin.Context) {
 	})
 }
 
+// Profile handles GET /me requests by extracting user_id from the Gin context and
+// the Bearer token from the Authorization header, then delegating to AuthService.GetProfile.
+// If profile retrieval fails, it falls back to returning 200 with user_id and role from context.
 func (h *authHandler) Profile(c *gin.Context) {
 	userId := c.GetString("user_id")
 	authHeader := c.GetHeader("Authorization")

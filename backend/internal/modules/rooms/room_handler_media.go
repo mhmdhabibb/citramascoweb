@@ -15,6 +15,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// uploadFileHeader uploads a single multipart photo to Supabase Storage when
+// configured, or falls back to saving it under ./uploads/rooms locally.
+// Returns the public URL of the stored image or an error.
 func (h *roomHandler) uploadFileHeader(c *gin.Context, header *multipart.FileHeader) (string, error) {
 	safeBase := strings.ReplaceAll(filepath.Base(header.Filename), " ", "_")
 	uniqueFileName := fmt.Sprintf("room_%d_%s", time.Now().UnixNano(), safeBase)
@@ -79,6 +82,9 @@ func (h *roomHandler) uploadFileHeader(c *gin.Context, header *multipart.FileHea
 	return "/uploads/rooms/" + uniqueFileName, nil
 }
 
+// uploadMultipartPhotos collects files from the "photos", "images", and "image"
+// multipart form fields, enforces MaxRoomPhotos, and uploads each file.
+// Returns nil, nil when no multipart form or files are present.
 func (h *roomHandler) uploadMultipartPhotos(c *gin.Context) ([]string, error) {
 	form, err := c.MultipartForm()
 	if err != nil || form == nil || form.File == nil {
@@ -109,6 +115,8 @@ func (h *roomHandler) uploadMultipartPhotos(c *gin.Context) ([]string, error) {
 	return urls, nil
 }
 
+// normalizeFacilityIdsSlice flattens raw facility ID entries that may be
+// individual strings, JSON-encoded string arrays, or comma-separated lists.
 func normalizeFacilityIdsSlice(ids []string) []string {
 	var out []string
 	for _, item := range ids {
@@ -136,6 +144,8 @@ func normalizeFacilityIdsSlice(ids []string) []string {
 	return out
 }
 
+// GetFacilities handles GET requests to list facilities attached to the room
+// identified by ":id". Returns HTTP 500 on service error.
 func (h *roomHandler) GetFacilities(c *gin.Context) {
 	data, err := h.roomService.GetFacilities(c.Param("id"))
 	if err != nil {
@@ -145,6 +155,8 @@ func (h *roomHandler) GetFacilities(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
+// SyncFacilities handles PUT requests to replace the facilities assigned to
+// the room identified by ":id" using dto.SyncRoomFacilitiesRequest.
 func (h *roomHandler) SyncFacilities(c *gin.Context) {
 	var req dto.SyncRoomFacilitiesRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -159,6 +171,8 @@ func (h *roomHandler) SyncFacilities(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Room facilities synced", "data": data})
 }
 
+// GetPhotos handles GET requests to list photos associated with the room
+// identified by ":id". Returns HTTP 500 on service error.
 func (h *roomHandler) GetPhotos(c *gin.Context) {
 	data, err := h.roomService.GetPhotos(c.Param("id"))
 	if err != nil {
@@ -168,6 +182,9 @@ func (h *roomHandler) GetPhotos(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
+// AddPhotos handles POST requests to attach photos to the room identified by ":id"
+// from multipart uploads or a JSON dto.AddRoomPhotoRequest body.
+// Returns HTTP 201 on success or HTTP 400 if no photos are provided or upload fails.
 func (h *roomHandler) AddPhotos(c *gin.Context) {
 	urls, err := h.uploadMultipartPhotos(c)
 	if err != nil {
@@ -192,6 +209,7 @@ func (h *roomHandler) AddPhotos(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Room photos added", "data": data})
 }
 
+// DeletePhoto handles DELETE requests to remove photo ":photoId" from room ":id".
 func (h *roomHandler) DeletePhoto(c *gin.Context) {
 	if err := h.roomService.DeletePhoto(c.Param("id"), c.Param("photoId")); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
@@ -200,6 +218,8 @@ func (h *roomHandler) DeletePhoto(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Room photo deleted"})
 }
 
+// SetPrimaryPhoto handles PATCH/PUT requests to mark photo ":photoId" as the
+// primary image for room ":id".
 func (h *roomHandler) SetPrimaryPhoto(c *gin.Context) {
 	if err := h.roomService.SetPrimaryPhoto(c.Param("id"), c.Param("photoId")); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})

@@ -38,10 +38,12 @@ type financeService struct {
 	repo FinanceRepositoryInterface
 }
 
+// NewFinanceService creates a new FinanceServiceInterface backed by the given repository.
 func NewFinanceService(repo FinanceRepositoryInterface) FinanceServiceInterface {
 	return &financeService{repo: repo}
 }
 
+// VerifyPayment delegates reservation payment confirmation or rejection to the repository.
 func (s *financeService) VerifyPayment(req *dto.VerifyPaymentRequest) error {
 	return s.repo.VerifyPayment(req)
 }

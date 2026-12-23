@@ -15,10 +15,12 @@ type roomRateRepo struct {
 	db *gorm.DB
 }
 
+// NewRateRepository returns a GORM-backed RateRepositoryInterface using db.
 func NewRateRepository(db *gorm.DB) RateRepositoryInterface {
 	return &roomRateRepo{db: db}
 }
 
+// GetAll returns all room rate records as a non-nil slice.
 func (r *roomRateRepo) GetAll() ([]RoomRate, error) {
 	roomrates := make([]RoomRate, 0)
 	err := r.db.Find(&roomrates).Error
@@ -28,6 +30,7 @@ func (r *roomRateRepo) GetAll() ([]RoomRate, error) {
 	return roomrates, nil
 }
 
+// GetById fetches a single room rate matching id.
 func (r *roomRateRepo) GetById(id string) (*RoomRate, error) {
 
 	var roomrates RoomRate
@@ -40,6 +43,7 @@ func (r *roomRateRepo) GetById(id string) (*RoomRate, error) {
 
 	return &roomrates, nil
 }
+// GetByStatus returns all room rates whose is_active column matches status.
 func (r *roomRateRepo) GetByStatus(status bool) ([]RoomRate, error) {
 
 	var roomrates []RoomRate
@@ -52,11 +56,13 @@ func (r *roomRateRepo) GetByStatus(status bool) ([]RoomRate, error) {
 
 	return roomrates, nil
 }
+// Create inserts a new room rate record into the database.
 func (r *roomRateRepo) Create(rate *RoomRate) error {
 
 	return r.db.Create(&rate).Error
 
 }
+// Update explicitly updates editable columns of the room rate matching id.
 func (r *roomRateRepo) Update(rate *RoomRate, id string) error {
 	return r.db.Model(RoomRate{}).Where("id = ?", id).Updates(map[string]interface{}{
 		"name":                rate.Name,
@@ -69,6 +75,7 @@ func (r *roomRateRepo) Update(rate *RoomRate, id string) error {
 	}).Error
 
 }
+// Delete removes the room rate record matching id.
 func (r *roomRateRepo) Delete(id string) error {
 	return r.db.Where("id = ?", id).Delete(&RoomRate{}).Error
 

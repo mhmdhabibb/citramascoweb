@@ -10,12 +10,15 @@ type typeHandler struct {
 	typeService *typeService
 }
 
+// NewTypeHandler creates a typeHandler backed by typeService.
 func NewTypeHandler(typeService *typeService) *typeHandler {
 	return &typeHandler{
 		typeService: typeService,
 	}
 }
 
+// GetAll handles GET requests to retrieve all room types.
+// Returns HTTP 200 with the list or HTTP 400 on service error.
 func (h *typeHandler) GetAll(c *gin.Context) {
 
 	types, err := h.typeService.GetAll()
@@ -29,6 +32,8 @@ func (h *typeHandler) GetAll(c *gin.Context) {
 
 }
 
+// GetById handles GET requests to fetch a room type by its ":id" path parameter.
+// Returns HTTP 200 with the room type or HTTP 404 if not found.
 func (h *typeHandler) GetById(c *gin.Context) {
 
 	id := c.Param("id")
@@ -42,6 +47,8 @@ func (h *typeHandler) GetById(c *gin.Context) {
 	c.JSON(200, gin.H{"success": true, "message": "Detail of Types by Id ", "data": types})
 }
 
+// Store handles POST requests to create a room type from JSON dto.CreateTypesRequest.
+// Returns HTTP 200 on success or HTTP 400 on binding or service error.
 func (h *typeHandler) Store(c *gin.Context) {
 
 	var req dto.CreateTypesRequest
@@ -63,6 +70,8 @@ func (h *typeHandler) Store(c *gin.Context) {
 
 }
 
+// Update handles PUT/PATCH requests to update the room type identified by ":id".
+// Returns HTTP 200 on success or HTTP 400 on binding or service error.
 func (h *typeHandler) Update(c *gin.Context) {
 
 	id := c.Param("id")
@@ -85,6 +94,8 @@ func (h *typeHandler) Update(c *gin.Context) {
 
 }
 
+// Delete handles DELETE requests to remove the room type identified by ":id".
+// Returns HTTP 200 on success or HTTP 400 on service error.
 func (h *typeHandler) Delete(c *gin.Context) {
 
 	id := c.Param("id")
@@ -99,6 +110,8 @@ func (h *typeHandler) Delete(c *gin.Context) {
 
 }
 
+// Search handles GET requests to search room types using the "query" parameter.
+// Returns HTTP 200 with matching types or HTTP 400 on service error.
 func (h *typeHandler) Search(c *gin.Context) {
 
 	query := c.Query("query")
@@ -117,6 +130,8 @@ func (h *typeHandler) Search(c *gin.Context) {
 // BedType Handlers
 // ---------------------------------------------------------------------------
 
+// GetAllBedTypes handles GET requests to retrieve all bed types.
+// Returns HTTP 200 with the list or HTTP 400 on service error.
 func (h *typeHandler) GetAllBedTypes(c *gin.Context) {
 	bedTypes, err := h.typeService.GetAllBedTypes()
 	if err != nil {
@@ -126,6 +141,8 @@ func (h *typeHandler) GetAllBedTypes(c *gin.Context) {
 	c.JSON(200, gin.H{"success": true, "data": bedTypes})
 }
 
+// GetBedTypeById handles GET requests to fetch a bed type by its ":id" path parameter.
+// Returns HTTP 200 with the bed type or HTTP 404 if not found.
 func (h *typeHandler) GetBedTypeById(c *gin.Context) {
 	id := c.Param("id")
 	bt, err := h.typeService.GetBedTypeById(id)
@@ -136,6 +153,8 @@ func (h *typeHandler) GetBedTypeById(c *gin.Context) {
 	c.JSON(200, gin.H{"success": true, "data": bt})
 }
 
+// CreateBedType handles POST requests to create a bed type from JSON dto.CreateBedTypeRequest.
+// Returns HTTP 201 on success or HTTP 400 on binding or service error.
 func (h *typeHandler) CreateBedType(c *gin.Context) {
 	var req dto.CreateBedTypeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -150,6 +169,8 @@ func (h *typeHandler) CreateBedType(c *gin.Context) {
 	c.JSON(201, gin.H{"success": true, "message": "Bed type created successfully"})
 }
 
+// UpdateBedType handles PUT/PATCH requests to update the bed type identified by ":id".
+// Returns HTTP 200 on success or HTTP 400 on binding or service error.
 func (h *typeHandler) UpdateBedType(c *gin.Context) {
 	id := c.Param("id")
 	var req dto.UpdateBedTypeRequest
@@ -165,6 +186,8 @@ func (h *typeHandler) UpdateBedType(c *gin.Context) {
 	c.JSON(200, gin.H{"success": true, "message": "Bed type updated successfully"})
 }
 
+// DeleteBedType handles DELETE requests to remove the bed type identified by ":id".
+// Returns HTTP 200 on success or HTTP 400 on service error.
 func (h *typeHandler) DeleteBedType(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.typeService.DeleteBedType(id); err != nil {

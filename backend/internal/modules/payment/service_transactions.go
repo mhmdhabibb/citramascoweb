@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// inferPaymentType determines whether a payment is full_payment, deposit, or partial when req.PaymentType is omitted.
 func inferPaymentType(req *CreatePaymentRequest, snap *ReservationSnapshot) PaymentType {
 	if payType := PaymentType(strings.ToLower(strings.TrimSpace(req.PaymentType))); payType != "" {
 		return payType
@@ -31,6 +32,7 @@ func inferPaymentType(req *CreatePaymentRequest, snap *ReservationSnapshot) Paym
 	return PaymentTypePartial
 }
 
+// parseCreatePaymentStatus validates and normalizes the initial payment status, defaulting to paid when empty.
 func parseCreatePaymentStatus(raw string) (PaymentStatus, error) {
 	if raw == "" {
 		return PaymentStatusPaid, nil
@@ -44,6 +46,7 @@ func parseCreatePaymentStatus(raw string) (PaymentStatus, error) {
 	}
 }
 
+// CreatePayment validates amount, resolves payment method and surcharge, masks card digits, persists the payment, and optionally notifies finance.
 func (s *paymentService) CreatePayment(req *CreatePaymentRequest, userId string) (*Payment, error) {
 	if req.Amount <= 0 {
 		return nil, errors.New("payment amount must be greater than 0")
@@ -174,6 +177,7 @@ func (s *paymentService) CreatePayment(req *CreatePaymentRequest, userId string)
 	return s.repo.FindPaymentById(p.Id)
 }
 
+// VerifyPayment transitions a non-refunded payment to a valid target status and posts accounting journal entries when verified.
 func (s *paymentService) VerifyPayment(id string, userId string, req *VerifyPaymentRequest) (*Payment, error) {
 	p, err := s.repo.FindPaymentById(id)
 	if err != nil {
@@ -219,6 +223,7 @@ func (s *paymentService) VerifyPayment(id string, userId string, req *VerifyPaym
 	return s.repo.FindPaymentById(p.Id)
 }
 
+// RefundPayment creates a refund record against a paid or verified payment up to its remaining refundable amount and updates the original payment.
 func (s *paymentService) RefundPayment(id string, userId string, req *RefundPaymentRequest) (*Payment, error) {
 	orig, err := s.repo.FindPaymentById(id)
 	if err != nil {
@@ -290,6 +295,7 @@ func (s *paymentService) RefundPayment(id string, userId string, req *RefundPaym
 	return refundRecord, nil
 }
 
+// HandleWebhook logs an incoming gateway webhook payload, maps the external status to an internal PaymentStatus, and updates the matched payment.
 func (s *paymentService) HandleWebhook(req *PaymentWebhookRequest) (*Payment, error) {
 	provider := req.Provider
 	if provider == "" {

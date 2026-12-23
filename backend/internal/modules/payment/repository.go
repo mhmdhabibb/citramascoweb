@@ -53,10 +53,12 @@ type paymentRepository struct {
 	db *gorm.DB
 }
 
+// NewPaymentRepository creates a new PaymentRepository backed by db.
 func NewPaymentRepository(db *gorm.DB) PaymentRepository {
 	return &paymentRepository{db: db}
 }
 
+// FindPaymentMethods returns payment method configurations ordered by name, optionally filtered to active ones.
 func (r *paymentRepository) FindPaymentMethods(activeOnly bool) ([]PaymentMethodConfig, error) {
 	var list []PaymentMethodConfig
 	q := r.db.Model(&PaymentMethodConfig{})
@@ -67,6 +69,7 @@ func (r *paymentRepository) FindPaymentMethods(activeOnly bool) ([]PaymentMethod
 	return list, err
 }
 
+// FindPaymentMethodById retrieves a payment method configuration by id, returning a friendly error when not found.
 func (r *paymentRepository) FindPaymentMethodById(id string) (*PaymentMethodConfig, error) {
 	var item PaymentMethodConfig
 	if err := r.db.Where("id = ?", id).First(&item).Error; err != nil {
@@ -78,6 +81,7 @@ func (r *paymentRepository) FindPaymentMethodById(id string) (*PaymentMethodConf
 	return &item, nil
 }
 
+// FindPaymentMethodByCode retrieves a payment method configuration by case-insensitive code match.
 func (r *paymentRepository) FindPaymentMethodByCode(code string) (*PaymentMethodConfig, error) {
 	var item PaymentMethodConfig
 	if err := r.db.Where("LOWER(code) = LOWER(?)", code).First(&item).Error; err != nil {
@@ -86,18 +90,22 @@ func (r *paymentRepository) FindPaymentMethodByCode(code string) (*PaymentMethod
 	return &item, nil
 }
 
+// CreatePaymentMethod inserts a new payment method configuration record.
 func (r *paymentRepository) CreatePaymentMethod(m *PaymentMethodConfig) error {
 	return r.db.Create(m).Error
 }
 
+// UpdatePaymentMethod saves changes to an existing payment method configuration record.
 func (r *paymentRepository) UpdatePaymentMethod(m *PaymentMethodConfig) error {
 	return r.db.Save(m).Error
 }
 
+// DeletePaymentMethod deletes the payment method configuration matching id.
 func (r *paymentRepository) DeletePaymentMethod(id string) error {
 	return r.db.Where("id = ?", id).Delete(&PaymentMethodConfig{}).Error
 }
 
+// FindPayments applies dynamic filters and pagination to query payment records and returns the total matching count.
 func (r *paymentRepository) FindPayments(filter PaymentFilter) ([]Payment, int64, error) {
 	var list []Payment
 	var total int64
@@ -149,6 +157,7 @@ func (r *paymentRepository) FindPayments(filter PaymentFilter) ([]Payment, int64
 	return list, total, err
 }
 
+// FindPaymentById retrieves a payment by id with PaymentMethodRef preloaded, returning a friendly error if not found.
 func (r *paymentRepository) FindPaymentById(id string) (*Payment, error) {
 	var p Payment
 	if err := r.db.Preload("PaymentMethodRef").Where("id = ?", id).First(&p).Error; err != nil {
@@ -160,6 +169,7 @@ func (r *paymentRepository) FindPaymentById(id string) (*Payment, error) {
 	return &p, nil
 }
 
+// FindPaymentByGatewayOrderId retrieves a payment matching gateway_order_id with PaymentMethodRef preloaded.
 func (r *paymentRepository) FindPaymentByGatewayOrderId(orderId string) (*Payment, error) {
 	var p Payment
 	if err := r.db.Preload("PaymentMethodRef").Where("gateway_order_id = ?", orderId).First(&p).Error; err != nil {
@@ -168,6 +178,7 @@ func (r *paymentRepository) FindPaymentByGatewayOrderId(orderId string) (*Paymen
 	return &p, nil
 }
 
+// FindPaymentsByReservationId lists all payments for a reservation ordered by created_at descending.
 func (r *paymentRepository) FindPaymentsByReservationId(reservationId string) ([]Payment, error) {
 	var list []Payment
 	err := r.db.Preload("PaymentMethodRef").
@@ -177,6 +188,7 @@ func (r *paymentRepository) FindPaymentsByReservationId(reservationId string) ([
 	return list, err
 }
 
+// GetReservationSnapshot fetches minimal reservation pricing and payment summary fields for non-deleted reservations.
 func (r *paymentRepository) GetReservationSnapshot(reservationId string) (*ReservationSnapshot, error) {
 	var snap ReservationSnapshot
 	err := r.db.Table("reservations").
@@ -192,6 +204,7 @@ func (r *paymentRepository) GetReservationSnapshot(reservationId string) (*Reser
 	return &snap, nil
 }
 
+// syncReservationTotals recalculates total_received, balance_due, deposit, and transaction_status on a reservation within tx.
 func (r *paymentRepository) syncReservationTotals(tx *gorm.DB, reservationId string) error {
 	var snap ReservationSnapshot
 	if err := tx.Table("reservations").
@@ -237,6 +250,7 @@ func (r *paymentRepository) syncReservationTotals(tx *gorm.DB, reservationId str
 	}).Error
 }
 
+// CreatePayment inserts a payment and recalculates its reservation totals inside a transaction.
 func (r *paymentRepository) CreatePayment(p *Payment) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("PaymentMethodRef").Create(p).Error; err != nil {
@@ -246,6 +260,7 @@ func (r *paymentRepository) CreatePayment(p *Payment) error {
 	})
 }
 
+// UpdatePayment saves payment updates and recalculates its reservation totals inside a transaction.
 func (r *paymentRepository) UpdatePayment(p *Payment) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("PaymentMethodRef").Save(p).Error; err != nil {
@@ -255,6 +270,7 @@ func (r *paymentRepository) UpdatePayment(p *Payment) error {
 	})
 }
 
+// DeletePayment deletes a payment by id and recalculates the reservation totals inside a transaction.
 func (r *paymentRepository) DeletePayment(id string, reservationId string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("id = ?", id).Delete(&Payment{}).Error; err != nil {
@@ -264,6 +280,7 @@ func (r *paymentRepository) DeletePayment(id string, reservationId string) error
 	})
 }
 
+// ProcessRefund saves the updated original payment, creates the refund record, and recalculates reservation totals atomically.
 func (r *paymentRepository) ProcessRefund(original *Payment, refundRecord *Payment) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("PaymentMethodRef").Save(original).Error; err != nil {
@@ -276,6 +293,7 @@ func (r *paymentRepository) ProcessRefund(original *Payment, refundRecord *Payme
 	})
 }
 
+// VerifyPaymentWithJournal saves the payment, syncs reservation totals, and inserts balanced debit/credit journal rows when status is verified.
 func (r *paymentRepository) VerifyPaymentWithJournal(p *Payment, accountCode string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("PaymentMethodRef").Save(p).Error; err != nil {
@@ -335,6 +353,7 @@ func (r *paymentRepository) VerifyPaymentWithJournal(p *Payment, accountCode str
 	})
 }
 
+// GetSummaryStats aggregates total transactions, paid, pending, refunded amounts, and per-method totals over the optional date range.
 func (r *paymentRepository) GetSummaryStats(startDate, endDate string) (*PaymentSummaryStats, error) {
 	stats := &PaymentSummaryStats{
 		ByMethod: make(map[string]float64),
@@ -374,10 +393,12 @@ func (r *paymentRepository) GetSummaryStats(startDate, endDate string) (*Payment
 	return stats, nil
 }
 
+// CreateWebhookLog inserts a new payment webhook audit log entry.
 func (r *paymentRepository) CreateWebhookLog(log *PaymentWebhookLog) error {
 	return r.db.Create(log).Error
 }
 
+// UpdateWebhookLog saves updates to an existing payment webhook audit log entry.
 func (r *paymentRepository) UpdateWebhookLog(log *PaymentWebhookLog) error {
 	return r.db.Save(log).Error
 }

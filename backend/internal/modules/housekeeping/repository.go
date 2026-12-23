@@ -25,10 +25,12 @@ type housekeepingRepository struct {
 	db *gorm.DB
 }
 
+// NewHousekeepingRepository creates a new HousekeepingRepository backed by db.
 func NewHousekeepingRepository(db *gorm.DB) HousekeepingRepository {
 	return &housekeepingRepository{db: db}
 }
 
+// GetDirtyRoomUnits returns all active room units whose resolved status is dirty, ordered by floor and room number.
 func (r *housekeepingRepository) GetDirtyRoomUnits() ([]unit.RoomUnit, error) {
 	var allUnits []unit.RoomUnit
 	err := r.db.Preload("Room").
@@ -53,6 +55,7 @@ func (r *housekeepingRepository) GetDirtyRoomUnits() ([]unit.RoomUnit, error) {
 	return dirty, nil
 }
 
+// GetRoomUnitById retrieves a room unit with Room, Floor, and RoomStatus preloaded and syncs its operational status.
 func (r *housekeepingRepository) GetRoomUnitById(id string) (*unit.RoomUnit, error) {
 	var u unit.RoomUnit
 	err := r.db.Preload("Room").
@@ -71,6 +74,7 @@ func (r *housekeepingRepository) GetRoomUnitById(id string) (*unit.RoomUnit, err
 	return &u, nil
 }
 
+// GetTasks queries housekeeping tasks with optional status, roomUnitId, assignedTo, and shiftName filters ordered by assigned_at descending.
 func (r *housekeepingRepository) GetTasks(status, roomUnitId, assignedTo, shiftName string) ([]HousekeepingTask, error) {
 	var tasks []HousekeepingTask
 	q := r.db.Model(&HousekeepingTask{}).
@@ -98,6 +102,7 @@ func (r *housekeepingRepository) GetTasks(status, roomUnitId, assignedTo, shiftN
 	return tasks, err
 }
 
+// GetTaskById retrieves a single housekeeping task by id with RoomUnit and Assignees preloaded.
 func (r *housekeepingRepository) GetTaskById(id string) (*HousekeepingTask, error) {
 	var task HousekeepingTask
 	err := r.db.Preload("RoomUnit").
@@ -116,6 +121,7 @@ func (r *housekeepingRepository) GetTaskById(id string) (*HousekeepingTask, erro
 	return &task, nil
 }
 
+// GetActiveTaskByRoomUnitId returns the latest pending, assigned, or in-progress housekeeping task for roomUnitId.
 func (r *housekeepingRepository) GetActiveTaskByRoomUnitId(roomUnitId string) (*HousekeepingTask, error) {
 	var task HousekeepingTask
 	err := r.db.Preload("RoomUnit").
@@ -132,6 +138,7 @@ func (r *housekeepingRepository) GetActiveTaskByRoomUnitId(roomUnitId string) (*
 	return &task, nil
 }
 
+// CreateTask inserts a housekeeping task and all of its assignee rows inside a database transaction.
 func (r *housekeepingRepository) CreateTask(task *HousekeepingTask) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("RoomUnit", "Assignees").Create(task).Error; err != nil {
@@ -148,6 +155,7 @@ func (r *housekeepingRepository) CreateTask(task *HousekeepingTask) error {
 	})
 }
 
+// UpdateTask saves updates to a housekeeping task and each of its assignee rows inside a database transaction.
 func (r *housekeepingRepository) UpdateTask(task *HousekeepingTask) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("RoomUnit", "Assignees").Save(task).Error; err != nil {
@@ -162,6 +170,7 @@ func (r *housekeepingRepository) UpdateTask(task *HousekeepingTask) error {
 	})
 }
 
+// CompleteTaskAndMarkUnitClean marks the task and assignees completed (if task is non-nil), sets the room unit to Vacant Clean, and resolves any open cleaning operational tasks.
 func (r *housekeepingRepository) CompleteTaskAndMarkUnitClean(task *HousekeepingTask, roomUnitId string, completedByUserId *string, notes string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
@@ -205,6 +214,7 @@ func (r *housekeepingRepository) CompleteTaskAndMarkUnitClean(task *Housekeeping
 	})
 }
 
+// GetHousekeepingRoleUserIds returns distinct user IDs assigned to the non-deleted "housekeeping" role.
 func (r *housekeepingRepository) GetHousekeepingRoleUserIds() ([]string, error) {
 	var userIds []string
 	err := r.db.Table("user_roles").

@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// ApproveReservation approves a pending reservation, generates smartlock access credentials,
+// and asynchronously sends a booking confirmation email when an email service and guest email are present.
 func (s *reservationService) ApproveReservation(id string) error {
 	reservation, err := s.reservationRepo.GetById(id)
 	if err != nil {
@@ -74,6 +76,8 @@ func (s *reservationService) ApproveReservation(id string) error {
 	return nil
 }
 
+// CancelReservation cancels a non-approved, non-rejected, non-cancelled reservation, revokes its smartlock credentials,
+// restores any consumed offer quota, and asynchronously sends a cancellation notification email.
 func (s *reservationService) CancelReservation(id string) error {
 	reservation, err := s.reservationRepo.GetById(id)
 	if err != nil {
@@ -117,6 +121,8 @@ func (s *reservationService) CancelReservation(id string) error {
 	return nil
 }
 
+// RejectReservation rejects a non-approved, non-rejected, non-cancelled reservation, revokes its smartlock credentials,
+// and restores any consumed offer quota.
 func (s *reservationService) RejectReservation(id string) error {
 	reservation, err := s.reservationRepo.GetById(id)
 	if err != nil {
@@ -145,6 +151,9 @@ func (s *reservationService) RejectReservation(id string) error {
 	return nil
 }
 
+// CheckAvailability checks room availability for the requested date range.
+// When req.RoomId is provided, it returns a map with availability status and available units for that room;
+// otherwise it returns all rooms annotated with AvailabilityStatus.
 func (s *reservationService) CheckAvailability(req *dto.CheckAvailabilityRequest) (interface{}, error) {
 	if req.CheckInDate == "" {
 		return nil, errors.New("check-in date is required")
@@ -224,6 +233,8 @@ func (s *reservationService) CheckAvailability(req *dto.CheckAvailabilityRequest
 	return allRooms, nil
 }
 
+// GetAvailableUnits validates the requested date range and returns physical room units available for booking,
+// excluding any unit held by excludeReservationId.
 func (s *reservationService) GetAvailableUnits(req *dto.CheckAvailabilityRequest, excludeReservationId string) ([]unit.RoomUnit, error) {
 	checkinCustom, err := dto.ParseCustomDate(req.CheckInDate)
 	if err != nil || checkinCustom == nil {
@@ -241,6 +252,8 @@ func (s *reservationService) GetAvailableUnits(req *dto.CheckAvailabilityRequest
 	return s.reservationRepo.GetAvailableRoomUnits(req.RoomId, checkinDate, checkoutDate, excludeReservationId)
 }
 
+// GetUnitsWithStatus validates the requested date range and returns both the filtered slice of available units
+// and the full list of room units annotated with availability/operational status.
 func (s *reservationService) GetUnitsWithStatus(req *dto.CheckAvailabilityRequest, excludeReservationId string) ([]unit.RoomUnit, []unit.RoomUnit, error) {
 	checkinCustom, err := dto.ParseCustomDate(req.CheckInDate)
 	if err != nil || checkinCustom == nil {
@@ -268,6 +281,8 @@ func (s *reservationService) GetUnitsWithStatus(req *dto.CheckAvailabilityReques
 	return availUnits, allUnits, nil
 }
 
+// validateUnitReadyForCheckIn verifies that the physical room unit exists, is active, and is not dirty,
+// under maintenance, or currently occupied.
 func (s *reservationService) validateUnitReadyForCheckIn(unitId string) error {
 	if strings.TrimSpace(unitId) == "" {
 		return nil

@@ -32,34 +32,44 @@ type roomUnitService struct {
 	repo RoomUnitRepositoryInterface
 }
 
+// NewRoomUnitService creates a RoomUnitServiceInterface backed by repo.
 func NewRoomUnitService(repo RoomUnitRepositoryInterface) RoomUnitServiceInterface {
 	return &roomUnitService{repo: repo}
 }
 
+// GetAll returns all room units from the repository.
 func (s *roomUnitService) GetAll() ([]RoomUnit, error) {
 	return s.repo.GetAll()
 }
 
+// GetById returns a single room unit matching id.
 func (s *roomUnitService) GetById(id string) (*RoomUnit, error) {
 	return s.repo.GetById(id)
 }
 
+// GetByRoomId returns all room units associated with roomId.
 func (s *roomUnitService) GetByRoomId(roomId string) ([]RoomUnit, error) {
 	return s.repo.GetByRoomId(roomId)
 }
 
+// GetByFloorId returns all room units located on floorId.
 func (s *roomUnitService) GetByFloorId(floorId string) ([]RoomUnit, error) {
 	return s.repo.GetByFloorId(floorId)
 }
 
+// GetByFilterWithDates returns room units filtered by roomId, floorId, and
+// optional check-in/check-out availability dates.
 func (s *roomUnitService) GetByFilterWithDates(roomId, floorId string, checkInDate, checkOutDate *time.Time) ([]RoomUnit, error) {
 	return s.repo.GetByFilterWithDates(roomId, floorId, checkInDate, checkOutDate)
 }
 
+// GetNextAvailableUnit returns the next vacant clean unit for roomId.
 func (s *roomUnitService) GetNextAvailableUnit(roomId string) (*RoomUnit, error) {
 	return s.repo.GetNextAvailableUnit(roomId)
 }
 
+// Create validates required fields, checks room number uniqueness, normalizes
+// status (defaulting to VC or resolving from RoomStatusId), and persists the unit.
 func (s *roomUnitService) Create(req *dto.CreateRoomUnitRequest) error {
 	if req.RoomNumber == "" {
 		return errors.New("nomor kamar wajib diisi")
@@ -108,6 +118,8 @@ func (s *roomUnitService) Create(req *dto.CreateRoomUnitRequest) error {
 	return s.repo.Create(newUnit)
 }
 
+// Update loads the unit by id, checks room number uniqueness when changed,
+// updates provided room/floor/status fields, and persists the updated unit.
 func (s *roomUnitService) Update(id string, req *dto.UpdateRoomUnitRequest) error {
 	existing, err := s.repo.GetById(id)
 	if err != nil {
@@ -151,6 +163,8 @@ func (s *roomUnitService) Update(id string, req *dto.UpdateRoomUnitRequest) erro
 	return s.repo.Update(existing, id)
 }
 
+// UpdateStatus validates status, verifies the unit exists, syncs room_status_id
+// if a matching master status code exists, and updates the unit's status.
 func (s *roomUnitService) UpdateStatus(id string, status string) error {
 	if !IsRoomStatusInput(status) {
 		return errors.New("status tidak valid (harus: kode status VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
@@ -174,6 +188,7 @@ func (s *roomUnitService) UpdateStatus(id string, status string) error {
 	return s.repo.UpdateStatus(id, dbStatus)
 }
 
+// Delete verifies the room unit matching id exists before deleting it.
 func (s *roomUnitService) Delete(id string) error {
 	_, err := s.repo.GetById(id)
 	if err != nil {

@@ -18,10 +18,13 @@ type StaffAuditLog struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+// TableName returns the database table name used for staff audit log entries.
 func (StaffAuditLog) TableName() string {
 	return "staff_audit_logs"
 }
 
+// Record inserts a new StaffAuditLog entry for the given user, action, target table,
+// target ID, and payload. It is a no-op when db is nil.
 func Record(db *gorm.DB, userId, action, table, targetId, payload string) {
 	if db == nil {
 		return
@@ -42,10 +45,13 @@ type AuditModule struct {
 	db *gorm.DB
 }
 
+// NewAuditModule constructs an AuditModule backed by the provided GORM database.
 func NewAuditModule(db *gorm.DB) *AuditModule {
 	return &AuditModule{db: db}
 }
 
+// RegisterRoutes registers the GET /audit-logs endpoint on router with optional
+// table and user_id query filters, returning up to 100 entries ordered newest first.
 func (m *AuditModule) RegisterRoutes(r *gin.RouterGroup) {
 	auditGroup := r.Group("/audit-logs")
 	auditGroup.GET("", func(c *gin.Context) {

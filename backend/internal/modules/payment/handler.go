@@ -11,10 +11,12 @@ type PaymentHandler struct {
 	service PaymentService
 }
 
+// NewPaymentHandler creates a new PaymentHandler backed by the given PaymentService.
 func NewPaymentHandler(service PaymentService) *PaymentHandler {
 	return &PaymentHandler{service: service}
 }
 
+// GetPayments handles GET requests to list payments using query filter parameters and pagination.
 func (h *PaymentHandler) GetPayments(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
@@ -48,6 +50,7 @@ func (h *PaymentHandler) GetPayments(c *gin.Context) {
 	})
 }
 
+// GetPaymentById handles GET requests to retrieve a single payment by its id path parameter.
 func (h *PaymentHandler) GetPaymentById(c *gin.Context) {
 	data, err := h.service.GetPaymentById(c.Param("id"))
 	if err != nil {
@@ -57,6 +60,7 @@ func (h *PaymentHandler) GetPaymentById(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
+// GetReservationPayments handles GET requests to fetch the payment summary and history for a reservationId.
 func (h *PaymentHandler) GetReservationPayments(c *gin.Context) {
 	data, err := h.service.GetReservationPayments(c.Param("reservationId"))
 	if err != nil {
@@ -66,6 +70,7 @@ func (h *PaymentHandler) GetReservationPayments(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
+// GetSummaryStats handles GET requests to retrieve aggregated payment totals filtered by optional start_date and end_date.
 func (h *PaymentHandler) GetSummaryStats(c *gin.Context) {
 	data, err := h.service.GetSummaryStats(c.Query("start_date"), c.Query("end_date"))
 	if err != nil {
@@ -75,6 +80,7 @@ func (h *PaymentHandler) GetSummaryStats(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
+// CreatePayment handles POST requests to record a new payment for a reservation.
 func (h *PaymentHandler) CreatePayment(c *gin.Context) {
 	var req CreatePaymentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -89,6 +95,7 @@ func (h *PaymentHandler) CreatePayment(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Payment recorded successfully", "data": data})
 }
 
+// VerifyPayment handles PUT/POST requests to verify or update the status of a payment record.
 func (h *PaymentHandler) VerifyPayment(c *gin.Context) {
 	var req VerifyPaymentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -103,6 +110,7 @@ func (h *PaymentHandler) VerifyPayment(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Payment verification updated", "data": data})
 }
 
+// RefundPayment handles POST requests to process a full or partial refund against an existing payment.
 func (h *PaymentHandler) RefundPayment(c *gin.Context) {
 	var req RefundPaymentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -117,6 +125,7 @@ func (h *PaymentHandler) RefundPayment(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Refund processed successfully", "data": data})
 }
 
+// DeletePayment handles DELETE requests to remove a payment record by its id path parameter.
 func (h *PaymentHandler) DeletePayment(c *gin.Context) {
 	if err := h.service.DeletePayment(c.Param("id")); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
@@ -125,6 +134,7 @@ func (h *PaymentHandler) DeletePayment(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Payment deleted successfully"})
 }
 
+// HandleWebhook handles POST requests for external payment gateway status callbacks.
 func (h *PaymentHandler) HandleWebhook(c *gin.Context) {
 	var req PaymentWebhookRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

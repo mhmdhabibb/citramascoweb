@@ -11,10 +11,12 @@ type channelHandler struct {
 	channelService *channelService
 }
 
+// NewChannelHandler creates a new channelHandler backed by the provided channelService.
 func NewChannelHandler(channelService *channelService) *channelHandler {
 	return &channelHandler{channelService: channelService}
 }
 
+// GetAll handles GET requests to retrieve all channels, returning 200 or 400 on error.
 func (h *channelHandler) GetAll(c *gin.Context) {
 	channels, err := h.channelService.FindAll()
 	if err != nil {
@@ -32,6 +34,8 @@ func (h *channelHandler) GetAll(c *gin.Context) {
 	})
 }
 
+// Get handles paginated GET requests using query parameter "page" (minimum 1, limit 10),
+// returning 200 with pagination metadata or 400 on error.
 func (h *channelHandler) Get(c *gin.Context) {
 	pageStr := c.Query("page")
 	page, err := strconv.Atoi(pageStr)
@@ -61,6 +65,8 @@ func (h *channelHandler) Get(c *gin.Context) {
 	})
 }
 
+// Store handles POST requests to create a new channel from a JSON CreateChannelRequest,
+// rejecting duplicate names and returning 200 on success or 400 on error.
 func (h *channelHandler) Store(c *gin.Context) {
 	var req *dto.CreateChannelRequest
 
@@ -103,6 +109,8 @@ func (h *channelHandler) Store(c *gin.Context) {
 	})
 }
 
+// Update handles PUT/PATCH requests to update the channel identified by path parameter "id"
+// using a JSON UpdateChannelRequest, returning 200 on success or 400 on error.
 func (h *channelHandler) Update(c *gin.Context) {
 	id := c.Param("id")
 	var req *dto.UpdateChannelRequest
@@ -129,6 +137,8 @@ func (h *channelHandler) Update(c *gin.Context) {
 	})
 }
 
+// Delete handles DELETE requests to delete the channel identified by path parameter "id",
+// returning 200 on success or 400 on error.
 func (h *channelHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
 
@@ -146,6 +156,8 @@ func (h *channelHandler) Delete(c *gin.Context) {
 	})
 }
 
+// GetLastChannel handles GET requests to retrieve the most recently created channel,
+// returning 200 with the channel or 400 on error.
 func (h *channelHandler) GetLastChannel(c *gin.Context) {
 	channel, err := h.channelService.GetLastChannel()
 	if err != nil {
@@ -162,6 +174,8 @@ func (h *channelHandler) GetLastChannel(c *gin.Context) {
 		"data":    channel,
 	})
 }
+// GetById handles GET requests for a single channel by path parameter "id",
+// returning 200 with the channel or 400 on error.
 func (h *channelHandler) GetById(c *gin.Context) {
 	id := c.Param("id")
 	channel, err := h.channelService.FindById(id)
@@ -179,6 +193,8 @@ func (h *channelHandler) GetById(c *gin.Context) {
 		"data":    channel,
 	})
 }
+// GetByName handles GET requests for a channel matching the "name" query parameter,
+// returning 200 with the channel or 400 on error.
 func (h *channelHandler) GetByName(c *gin.Context) {
 	id := c.Query("name")
 	channel, err := h.channelService.FindByName(id)

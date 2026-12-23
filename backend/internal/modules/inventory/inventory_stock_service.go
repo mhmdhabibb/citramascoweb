@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 )
 
+// StockIn increases an item's stock by req.Quantity (must be > 0), updates the item stock,
+// and records a stock-in transaction attributed to actor.
 func (s *inventoryService) StockIn(id string, req *dto.StockInRequest, actor string) error {
 	item, err := s.repo.GetItemById(id)
 	if err != nil {
@@ -34,6 +36,8 @@ func (s *inventoryService) StockIn(id string, req *dto.StockInRequest, actor str
 	return s.repo.CreateTransaction(tx)
 }
 
+// Usage decreases an item's stock by req.Quantity (must be > 0 and <= current stock),
+// updates the item stock, and records a usage transaction attributed to actor.
 func (s *inventoryService) Usage(id string, req *dto.UsageRequest, actor string) error {
 	item, err := s.repo.GetItemById(id)
 	if err != nil {
@@ -63,6 +67,8 @@ func (s *inventoryService) Usage(id string, req *dto.UsageRequest, actor string)
 	return s.repo.CreateTransaction(tx)
 }
 
+// StockTake records a physical stock count for req.ItemId (ActualStock must be >= 0),
+// reconciles CurrentStock to ActualStock, and records an adjustment transaction if variance != 0.
 func (s *inventoryService) StockTake(req *dto.StockTakeRequest, actor string) error {
 	item, err := s.repo.GetItemById(req.ItemId)
 	if err != nil {
@@ -111,10 +117,13 @@ func (s *inventoryService) StockTake(req *dto.StockTakeRequest, actor string) er
 	return nil
 }
 
+// ListTransactions returns inventory transactions within the optional [from, to] range.
 func (s *inventoryService) ListTransactions(from time.Time, to time.Time) ([]InventoryTransaction, error) {
 	return s.repo.GetTransactions(from, to)
 }
 
+// Report computes opening stock, stock-in, usage, closing stock, and low-stock flags for
+// every inventory item over the [from, to] transaction window.
 func (s *inventoryService) Report(from time.Time, to time.Time) (*dto.ReportResponse, error) {
 	items, err := s.repo.GetItems()
 	if err != nil {

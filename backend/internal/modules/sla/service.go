@@ -26,18 +26,22 @@ type slaService struct {
 	repo SLARepository
 }
 
+// NewSLAService creates a new SLAService backed by the given SLARepository.
 func NewSLAService(repo SLARepository) SLAService {
 	return &slaService{repo: repo}
 }
 
+// GetPolicies returns all SLA policies from the repository.
 func (s *slaService) GetPolicies() ([]SLAPolicy, error) {
 	return s.repo.FindPolicies()
 }
 
+// GetPolicyById retrieves a single SLA policy by its ID.
 func (s *slaService) GetPolicyById(id string) (*SLAPolicy, error) {
 	return s.repo.FindPolicyById(id)
 }
 
+// CreatePolicy assigns a UUID and timestamps and persists a new SLA policy.
 func (s *slaService) CreatePolicy(req *CreateSLAPolicyRequest) (*SLAPolicy, error) {
 	p := &SLAPolicy{
 		Id:                      uuid.New().String(),
@@ -56,6 +60,7 @@ func (s *slaService) CreatePolicy(req *CreateSLAPolicyRequest) (*SLAPolicy, erro
 	return p, nil
 }
 
+// UpdatePolicy updates non-empty and positive fields on an existing SLA policy identified by id.
 func (s *slaService) UpdatePolicy(id string, req *UpdateSLAPolicyRequest) (*SLAPolicy, error) {
 	p, err := s.repo.FindPolicyById(id)
 	if err != nil {
@@ -84,6 +89,7 @@ func (s *slaService) UpdatePolicy(id string, req *UpdateSLAPolicyRequest) (*SLAP
 	return p, nil
 }
 
+// DeletePolicy deletes the SLA policy identified by id.
 func (s *slaService) DeletePolicy(id string) error {
 	return s.repo.DeletePolicy(id)
 }

@@ -38,14 +38,17 @@ type rbacService struct {
 	repo RbacRepository
 }
 
+// NewRbacService creates a new RbacService backed by the provided RbacRepository.
 func NewRbacService(repo RbacRepository) RbacService {
 	return &rbacService{repo: repo}
 }
 
+// GetAllRoles retrieves all roles from the repository.
 func (s *rbacService) GetAllRoles() ([]Role, error) {
 	return s.repo.FindAllRoles()
 }
 
+// GetRoleById retrieves a role by id, returning an error if it does not exist.
 func (s *rbacService) GetRoleById(id string) (*Role, error) {
 	role, err := s.repo.FindRoleById(id)
 	if err != nil {
@@ -57,6 +60,8 @@ func (s *rbacService) GetRoleById(id string) (*Role, error) {
 	return role, nil
 }
 
+// CreateRole normalizes the slug and name, checks for duplicate slugs, creates the role,
+// optionally syncs initial permissions, and returns the reloaded role.
 func (s *rbacService) CreateRole(req *dto.CreateRoleRequest) (*Role, error) {
 	slug := strings.TrimSpace(strings.ToLower(req.Slug))
 	existing, err := s.repo.FindRoleBySlug(slug)
@@ -86,6 +91,8 @@ func (s *rbacService) CreateRole(req *dto.CreateRoleRequest) (*Role, error) {
 	return s.repo.FindRoleById(role.Id)
 }
 
+// UpdateRole validates that the role exists and any changed slug is unique, updates the
+// role fields, optionally resyncs permissions when non-nil, and returns the reloaded role.
 func (s *rbacService) UpdateRole(id string, req *dto.UpdateRoleRequest) (*Role, error) {
 	role, err := s.repo.FindRoleById(id)
 	if err != nil {
@@ -124,6 +131,7 @@ func (s *rbacService) UpdateRole(id string, req *dto.UpdateRoleRequest) (*Role, 
 	return s.repo.FindRoleById(id)
 }
 
+// DeleteRole verifies the role exists before deleting it via the repository.
 func (s *rbacService) DeleteRole(id string) error {
 	role, err := s.repo.FindRoleById(id)
 	if err != nil {
@@ -135,6 +143,7 @@ func (s *rbacService) DeleteRole(id string) error {
 	return s.repo.DeleteRole(id)
 }
 
+// SyncRolePermissions verifies the role exists and replaces its assigned permission IDs.
 func (s *rbacService) SyncRolePermissions(roleId string, req *dto.SyncRolePermissionsRequest) error {
 	role, err := s.repo.FindRoleById(roleId)
 	if err != nil {

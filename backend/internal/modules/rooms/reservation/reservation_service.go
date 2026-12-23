@@ -20,6 +20,7 @@ type reservationService struct {
 	emailService    *email.EmailService
 }
 
+// NewReservationService constructs a reservationService with the required repositories and optional notification/email services.
 func NewReservationService(
 	reservationRepo ReservationRepositoryInterface,
 	roomRepo rooms.RoomRepositoryInterface,
@@ -34,26 +35,33 @@ func NewReservationService(
 	}
 }
 
+// GetAll returns all reservations from the repository.
 func (s *reservationService) GetAll() ([]Reservation, error) {
 	return s.reservationRepo.GetAll()
 }
 
+// GetById returns a single reservation matching id, or an error if not found.
 func (s *reservationService) GetById(id string) (*Reservation, error) {
 	return s.reservationRepo.GetById(id)
 }
 
+// GetCurrentByRoomUnitId returns the active checked-in reservation assigned to roomUnitId.
 func (s *reservationService) GetCurrentByRoomUnitId(roomUnitId string) (*Reservation, error) {
 	return s.reservationRepo.GetCurrentByRoomUnitId(roomUnitId)
 }
 
+// GetCurrentByRoomNumber returns the active checked-in reservation for the room unit matching roomNumber.
 func (s *reservationService) GetCurrentByRoomNumber(roomNumber string) (*Reservation, error) {
 	return s.reservationRepo.GetCurrentByRoomNumber(roomNumber)
 }
 
+// Delete removes the reservation identified by id.
 func (s *reservationService) Delete(id string) error {
 	return s.reservationRepo.Delete(id)
 }
 
+// GetFormOptions retrieves dropdown/catalog options for the reservation form.
+// When both checkInDateStr and checkOutDateStr are provided, it replaces the rooms list with available rooms if non-empty.
 func (s *reservationService) GetFormOptions(checkInDateStr, checkOutDateStr string) (*ReservationFormOptions, error) {
 	opts, err := s.reservationRepo.GetFormOptions()
 	if err != nil {
@@ -72,6 +80,7 @@ func (s *reservationService) GetFormOptions(checkInDateStr, checkOutDateStr stri
 	return opts, nil
 }
 
+// firstNonEmpty returns the first trimmed non-empty string from vals, or an empty string if none qualify.
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if trimmed := strings.TrimSpace(v); trimmed != "" {
@@ -81,6 +90,7 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+// trimNonEmptyPtr returns a pointer to the first trimmed non-empty string value in ptrs, or nil if none qualify.
 func trimNonEmptyPtr(ptrs ...*string) *string {
 	for _, p := range ptrs {
 		if p != nil {
@@ -92,6 +102,8 @@ func trimNonEmptyPtr(ptrs ...*string) *string {
 	return nil
 }
 
+// accessWindow computes the smartlock credential validity interval in Asia/Jakarta time
+// starting at 14:00 on checkinDate and ending at 12:00 on checkoutDate.
 func accessWindow(checkinDate, checkoutDate time.Time) (time.Time, time.Time) {
 	loc, err := time.LoadLocation("Asia/Jakarta")
 	if err != nil {
@@ -102,6 +114,8 @@ func accessWindow(checkinDate, checkoutDate time.Time) (time.Time, time.Time) {
 	return validFrom, validUntil
 }
 
+// generateAccessCredentialsForReservation ensures active smartlock access credentials exist
+// for each unique room unit assigned to res, skipping cancelled, rejected, or checked-out reservations.
 func (s *reservationService) generateAccessCredentialsForReservation(res *Reservation) {
 	if res == nil || res.CheckinDate == nil || res.CheckoutDate == nil {
 		return
@@ -122,6 +136,8 @@ func (s *reservationService) generateAccessCredentialsForReservation(res *Reserv
 	}
 }
 
+// maskCardNumber strips non-digits from raw and masks all but the last 4 digits as "XXXX-XXXX-XXXX-NNNN".
+// Inputs with fewer than 4 digits are returned trimmed unchanged.
 func maskCardNumber(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -140,6 +156,8 @@ func maskCardNumber(raw string) string {
 	return "XXXX-XXXX-XXXX-" + last4
 }
 
+// detectCardBrand infers the payment card brand (Visa, Amex, JCB, or Mastercard) from the leading digits of raw.
+// Returns an empty string if the number does not match a known prefix.
 func detectCardBrand(raw string) string {
 	var digits string
 	for _, ch := range raw {
@@ -168,6 +186,8 @@ func detectCardBrand(raw string) string {
 	return ""
 }
 
+// parseArrivalHourMinute parses the hour and minute from an arrival time string (or start of a range like "14:00-15:00")
+// across common 12-hour and 24-hour formats. Returns ok=false if parsing fails.
 func parseArrivalHourMinute(raw string) (int, int, bool) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -184,6 +204,8 @@ func parseArrivalHourMinute(raw string) (int, int, bool) {
 	return 0, 0, false
 }
 
+// resolveIdentityType returns an existing identity type ID if provided or looked up by name.
+// If name does not match a catalog entry, it returns nil and the trimmed name as fallback free-text.
 func (s *reservationService) resolveIdentityType(id *string, name string) (*string, string) {
 	if id != nil && strings.TrimSpace(*id) != "" {
 		return id, ""
@@ -199,6 +221,7 @@ func (s *reservationService) resolveIdentityType(id *string, name string) (*stri
 	return nil, trimmed
 }
 
+// mergeExtraInputs concatenates extras and inclusions slices into a single slice, returning nil if both are empty.
 func mergeExtraInputs(extras, inclusions []dto.ReservationExtraInput) []dto.ReservationExtraInput {
 	if len(extras) == 0 && len(inclusions) == 0 {
 		return nil
@@ -209,6 +232,8 @@ func mergeExtraInputs(extras, inclusions []dto.ReservationExtraInput) []dto.Rese
 	return merged
 }
 
+// computeRoomDiscount calculates the absolute discount amount and normalized discount type ("percentage" or "idr")
+// for a room line given its roomTotal, discount value, and raw discountType.
 func computeRoomDiscount(roomTotal, discount float64, discountType string) (float64, string) {
 	norm := strings.ToLower(strings.TrimSpace(discountType))
 	if norm == "%" || norm == "percent" || norm == "percentage" {
@@ -220,6 +245,8 @@ func computeRoomDiscount(roomTotal, discount float64, discountType string) (floa
 	return discount, "idr"
 }
 
+// resolveExtraInputs hydrates extra/inclusion inputs from the catalog when InclusionId is set,
+// computes default quantities for per_night/per_person units, validates that Name is non-empty, and ensures Quantity >= 1.
 func (s *reservationService) resolveExtraInputs(inputs []dto.ReservationExtraInput, totalNight, totalGuests int) ([]dto.ReservationExtraInput, error) {
 	if len(inputs) == 0 {
 		return inputs, nil
@@ -262,6 +289,7 @@ func (s *reservationService) resolveExtraInputs(inputs []dto.ReservationExtraInp
 	return resolved, nil
 }
 
+// isValidReservationStatus reports whether status matches a supported ReservationStatus value (case-insensitive).
 func isValidReservationStatus(status string) bool {
 	switch ReservationStatus(strings.ToLower(strings.TrimSpace(status))) {
 	case ReservationStatusPending,
@@ -277,6 +305,8 @@ func isValidReservationStatus(status string) bool {
 	}
 }
 
+// buildReservationExtra constructs a new ReservationExtra entity with defaults for Quantity (1) and Category ("extra"),
+// computing TotalPrice as Quantity * UnitPrice.
 func buildReservationExtra(reservationId string, exIn dto.ReservationExtraInput) ReservationExtra {
 	qty := exIn.Quantity
 	if qty <= 0 {
@@ -300,6 +330,8 @@ func buildReservationExtra(reservationId string, exIn dto.ReservationExtraInput)
 	}
 }
 
+// buildReservationGuestRow constructs a new ReservationGuest entity linked to reservationId and optional roomRowId,
+// defaulting GuestCategory to "adult".
 func buildReservationGuestRow(reservationId string, roomRowId *string, gIn dto.ReservationGuestInput) ReservationGuest {
 	cat := gIn.GuestCategory
 	if cat == "" {

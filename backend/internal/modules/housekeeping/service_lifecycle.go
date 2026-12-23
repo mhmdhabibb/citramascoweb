@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// isAssignedToUser reports whether userId matches any assignee's UserId or EmployeeId on task.
 func isAssignedToUser(task *HousekeepingTask, userId string) bool {
 	if task == nil || strings.TrimSpace(userId) == "" {
 		return false
@@ -20,6 +21,7 @@ func isAssignedToUser(task *HousekeepingTask, userId string) bool {
 	return false
 }
 
+// StartTask transitions a pending or assigned housekeeping task to in_progress after verifying housekeeping role assignment.
 func (s *housekeepingService) StartTask(taskId, callerUserId, callerRole string) (*HousekeepingTask, error) {
 	task, err := s.repo.GetTaskById(taskId)
 	if err != nil {
@@ -47,6 +49,7 @@ func (s *housekeepingService) StartTask(taskId, callerUserId, callerRole string)
 	return s.repo.GetTaskById(taskId)
 }
 
+// CompleteTask marks an active housekeeping task completed, updates the room unit to Vacant Clean, and notifies frontdesk.
 func (s *housekeepingService) CompleteTask(taskId, callerUserId, callerRole string, req *CompleteHousekeepingRequest) (*HousekeepingTask, error) {
 	task, err := s.repo.GetTaskById(taskId)
 	if err != nil {
@@ -89,6 +92,7 @@ func (s *housekeepingService) CompleteTask(taskId, callerUserId, callerRole stri
 	return s.repo.GetTaskById(taskId)
 }
 
+// CleanRoomUnit completes an active task for the unit if one exists, or directly transitions an eligible dirty/vacant-clean unit to Vacant Clean.
 func (s *housekeepingService) CleanRoomUnit(roomUnitId, callerUserId, callerRole string, req *CompleteHousekeepingRequest) (*unit.RoomUnit, error) {
 	if active, err := s.repo.GetActiveTaskByRoomUnitId(roomUnitId); err == nil && active != nil {
 		if _, err := s.CompleteTask(active.Id, callerUserId, callerRole, req); err != nil {
@@ -127,6 +131,7 @@ func (s *housekeepingService) CleanRoomUnit(roomUnitId, callerUserId, callerRole
 	return s.repo.GetRoomUnitById(roomUnitId)
 }
 
+// CancelTask marks a non-completed, non-cancelled housekeeping task and its assignees as cancelled.
 func (s *housekeepingService) CancelTask(taskId string) (*HousekeepingTask, error) {
 	task, err := s.repo.GetTaskById(taskId)
 	if err != nil {

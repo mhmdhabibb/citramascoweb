@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// CompleteRequest computes SLA resolution time and breach status by priority, completes the task, updates daily staff SLA stats, and notifies frontdesk.
 func (s *serviceRequestService) CompleteRequest(id string, dto *CompleteTaskDto, userId string) error {
 	item, err := s.repo.GetById(id)
 	if err != nil {
@@ -69,6 +70,7 @@ func (s *serviceRequestService) CompleteRequest(id string, dto *CompleteTaskDto,
 	return nil
 }
 
+// updateStaffDailySLA inserts or updates the daily SLA compliance and average resolution time snapshot for staffId in WIB.
 func (s *serviceRequestService) updateStaffDailySLA(staffId string, isBreached bool, resMinutes int) {
 	if config.DB == nil {
 		return
@@ -129,6 +131,7 @@ func (s *serviceRequestService) updateStaffDailySLA(staffId string, isBreached b
 	}
 }
 
+// CancelRequest delegates cancellation of the service request identified by id to the repository.
 func (s *serviceRequestService) CancelRequest(id string) error {
 	return s.repo.Cancel(id)
 }

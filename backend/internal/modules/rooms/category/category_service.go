@@ -12,10 +12,12 @@ type categoryService struct {
 	categoryRepo CategoryRepositoryInterface
 }
 
+// NewCategoryService creates a categoryService backed by categoryRepo.
 func NewCategoryService(categoryRepo CategoryRepositoryInterface) *categoryService {
 	return &categoryService{categoryRepo: categoryRepo}
 }
 
+// FindById returns the category matching id, or an error if not found.
 func (s *categoryService) FindById(id string) (*Category, error) {
 	category, err := s.categoryRepo.GetById(id)
 
@@ -26,6 +28,7 @@ func (s *categoryService) FindById(id string) (*Category, error) {
 	return category, nil
 }
 
+// FindAll returns all categories from the repository.
 func (s *categoryService) FindAll() ([]Category, error) {
 	categories, err := s.categoryRepo.GetAll()
 
@@ -36,6 +39,7 @@ func (s *categoryService) FindAll() ([]Category, error) {
 	return categories, nil
 }
 
+// FindBySlug returns the category matching slug, or an error if not found.
 func (s *categoryService) FindBySlug(slug string) (*Category, error) {
 	category, err := s.categoryRepo.GetBySlug(slug)
 
@@ -46,6 +50,8 @@ func (s *categoryService) FindBySlug(slug string) (*Category, error) {
 	return category, nil
 }
 
+// Create constructs a new Category with a generated UUID and slug derived from
+// req.Name, then persists it via the repository.
 func (s *categoryService) Create(req *dto.CreateCategoryRequest) error {
 
 	now := time.Now()
@@ -65,6 +71,8 @@ func (s *categoryService) Create(req *dto.CreateCategoryRequest) error {
 	return nil
 }
 
+// Update loads the category matching id, updates its name and slug from req,
+// and saves the changes via the repository.
 func (s *categoryService) Update(id string, req *dto.UpdateCategoryRequest) error {
 
 	category, err := s.categoryRepo.GetById(id)
@@ -84,6 +92,7 @@ func (s *categoryService) Update(id string, req *dto.UpdateCategoryRequest) erro
 
 }
 
+// Delete removes the category matching id via the repository.
 func (s *categoryService) Delete(id string) error {
 	err := s.categoryRepo.Delete(id)
 

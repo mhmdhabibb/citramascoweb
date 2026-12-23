@@ -37,10 +37,12 @@ type financeHandler struct {
 	service FinanceServiceInterface
 }
 
+// NewFinanceHandler creates a new FinanceHandlerInterface backed by the given service.
 func NewFinanceHandler(service FinanceServiceInterface) FinanceHandlerInterface {
 	return &financeHandler{service: service}
 }
 
+// GetAllCOA handles GET requests to retrieve all chart of account records.
 func (h *financeHandler) GetAllCOA(c *gin.Context) {
 	coas, err := h.service.GetAllCOA()
 	if err != nil {
@@ -50,6 +52,7 @@ func (h *financeHandler) GetAllCOA(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "successfully retrieved coa list", "data": coas})
 }
 
+// CreateCOA handles POST requests to bind and create a new chart of account entry.
 func (h *financeHandler) CreateCOA(c *gin.Context) {
 	var req dto.CreateCOARequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -64,6 +67,7 @@ func (h *financeHandler) CreateCOA(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "successfully created coa", "data": coa})
 }
 
+// UpdateCOA handles PUT/PATCH requests to update an existing chart of account by its code path parameter.
 func (h *financeHandler) UpdateCOA(c *gin.Context) {
 	var req dto.UpdateCOARequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -77,6 +81,7 @@ func (h *financeHandler) UpdateCOA(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "successfully updated coa"})
 }
 
+// DeleteCOA handles DELETE requests to remove a chart of account entry by its code path parameter.
 func (h *financeHandler) DeleteCOA(c *gin.Context) {
 	if err := h.service.DeleteCOA(c.Param("code")); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
@@ -85,6 +90,7 @@ func (h *financeHandler) DeleteCOA(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "successfully deleted coa"})
 }
 
+// ImportCOA handles multipart file uploads ("file" field) to bulk import chart of account records from Excel.
 func (h *financeHandler) ImportCOA(c *gin.Context) {
 	fileHeader, err := c.FormFile("file")
 	if err != nil {

@@ -7,14 +7,17 @@ import (
 	"github.com/google/uuid"
 )
 
+// GetAllCashTransactions returns all cash transaction records from the repository.
 func (s *financeService) GetAllCashTransactions() ([]CashTransaction, error) {
 	return s.repo.GetAllCashTransactions()
 }
 
+// GetCashTransactionById retrieves a single cash transaction by its ID.
 func (s *financeService) GetCashTransactionById(id string) (*CashTransaction, error) {
 	return s.repo.GetCashTransactionById(id)
 }
 
+// CreateCashTransaction parses req.Date (falling back to now if invalid), assigns a UUID, and creates a cash transaction.
 func (s *financeService) CreateCashTransaction(req *dto.CreateCashTransactionRequest) (*CashTransaction, error) {
 	date, err := time.Parse("2006-01-02", req.Date)
 	if err != nil {
@@ -37,14 +40,17 @@ func (s *financeService) CreateCashTransaction(req *dto.CreateCashTransactionReq
 	return transaction, nil
 }
 
+// DeleteCashTransaction removes the cash transaction identified by id.
 func (s *financeService) DeleteCashTransaction(id string) error {
 	return s.repo.DeleteCashTransaction(id)
 }
 
+// GetAllGeneralJournals returns all general journal entries from the repository.
 func (s *financeService) GetAllGeneralJournals() ([]GeneralJournal, error) {
 	return s.repo.GetAllGeneralJournals()
 }
 
+// CreateGeneralJournal parses req.Date (falling back to now if invalid), assigns a UUID, and persists a general journal entry.
 func (s *financeService) CreateGeneralJournal(req *dto.CreateGeneralJournalRequest) (*GeneralJournal, error) {
 	date, err := time.Parse("2006-01-02", req.Date)
 	if err != nil {
@@ -68,6 +74,7 @@ func (s *financeService) CreateGeneralJournal(req *dto.CreateGeneralJournalReque
 	return journal, nil
 }
 
+// CreateJournalEntries populates missing IDs and timestamps on each entry before persisting them in a transaction.
 func (s *financeService) CreateJournalEntries(entries []GeneralJournal) error {
 	for i := range entries {
 		if entries[i].Id == "" {
@@ -81,10 +88,12 @@ func (s *financeService) CreateJournalEntries(entries []GeneralJournal) error {
 	return s.repo.CreateJournalEntries(entries)
 }
 
+// GetAllInvoices returns all AP/AR invoice records from the repository.
 func (s *financeService) GetAllInvoices() ([]Invoice, error) {
 	return s.repo.GetAllInvoices()
 }
 
+// CreateInvoice parses date and due date (falling back to now if invalid), generates an INV- prefixed number, and creates an unpaid invoice.
 func (s *financeService) CreateInvoice(req *dto.CreateInvoiceRequest) (*Invoice, error) {
 	date, err := time.Parse("2006-01-02", req.Date)
 	if err != nil {
@@ -114,6 +123,7 @@ func (s *financeService) CreateInvoice(req *dto.CreateInvoiceRequest) (*Invoice,
 	return invoice, nil
 }
 
+// PayInvoice settles an unpaid invoice by posting debit/credit journal entries based on AP or AR type and marking the invoice as Paid; it is a no-op if already Paid.
 func (s *financeService) PayInvoice(id string, req *dto.PayInvoiceRequest) error {
 	invoice, err := s.repo.GetInvoiceById(id)
 	if err != nil {

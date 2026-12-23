@@ -17,11 +17,13 @@ type dashboardRepo struct {
 	db *gorm.DB
 }
 
+// NewDashboardRepository constructs a DashboardRepository backed by the provided GORM database.
 func NewDashboardRepository(db *gorm.DB) DashboardRepository {
 	return &dashboardRepo{db: db}
 }
 
-// 1. Ambil data untuk 3 Kartu Utama atas (Occupancy, Available, Revenue)
+// GetCardStats returns the total physical room count, distinct occupied rooms overlapping
+// [startDate, endDate), and total reservation revenue for check-ins within [startDate, endDate].
 func (r *dashboardRepo) GetCardStats(startDate, endDate time.Time) (total, occupied, revenue int64, err error) {
 	// Hitung Total Kamar Fisik
 	if err = r.db.Table("rooms").Count(&total).Error; err != nil {
@@ -51,9 +53,8 @@ func (r *dashboardRepo) GetCardStats(startDate, endDate time.Time) (total, occup
 	return
 }
 
-// 2. Ambil data untuk Pie Chart (Booking Breakdown) sesuai rentang waktu terpilih
-// 2. Ambil data untuk Pie Chart (Booking Breakdown) dengan 6 Status Lengkap
-// 2. Ambil data untuk Pie Chart (Booking Breakdown) dengan Query yang Terisolasi
+// GetBookingBreakdown counts reservations grouped into booked, canceled (including rejected),
+// and pending confirmation buckets, and calculates each bucket's percentage of the total.
 func (r *dashboardRepo) GetBookingBreakdown(startDate, endDate time.Time) (*dto.BookingBreakdown, error) {
 	var breakdown dto.BookingBreakdown
 
@@ -110,7 +111,8 @@ func (r *dashboardRepo) GetBookingBreakdown(startDate, endDate time.Time) (*dto.
 	return &breakdown, nil
 }
 
-// 3. Ambil data untuk Line Chart (Pendapatan Bulanan berjalan)
+// GetMonthlyRevenueChart aggregates total revenue grouped by calendar month for approved,
+// checked-in, and checked-out reservations checking in between startDate and endDate.
 func (r *dashboardRepo) GetMonthlyRevenueChart(startDate, endDate time.Time) ([]dto.RevenueMonthly, error) {
 	var chart []dto.RevenueMonthly
 

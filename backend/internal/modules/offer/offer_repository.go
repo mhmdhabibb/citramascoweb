@@ -20,10 +20,12 @@ type offerRepository struct {
 	db *gorm.DB
 }
 
+// NewOfferRepository creates a new OfferRepositoryInterface backed by the given GORM database.
 func NewOfferRepository(db *gorm.DB) OfferRepositoryInterface {
 	return &offerRepository{db: db}
 }
 
+// GetAll returns all offers whose status is "active".
 func (r *offerRepository) GetAll() ([]Offer, error) {
 	var offers []Offer
 
@@ -35,6 +37,7 @@ func (r *offerRepository) GetAll() ([]Offer, error) {
 	return offers, nil
 }
 
+// GetAlls returns all offers regardless of status.
 func (r *offerRepository) GetAlls() ([]Offer, error) {
 	var offers []Offer
 
@@ -46,6 +49,7 @@ func (r *offerRepository) GetAlls() ([]Offer, error) {
 	return offers, nil
 }
 
+// GetById returns the offer matching id or an error if not found.
 func (r *offerRepository) GetById(id string) (*Offer, error) {
 	var offer Offer
 	err := r.db.Where("id = ?", id).First(&offer).Error
@@ -57,10 +61,12 @@ func (r *offerRepository) GetById(id string) (*Offer, error) {
 	return &offer, nil
 }
 
+// Create inserts a new Offer record into the database.
 func (r *offerRepository) Create(offer *Offer) error {
 	return r.db.Create(offer).Error
 }
 
+// Update applies non-zero fields of offer to the record matching id.
 func (r *offerRepository) Update(id string, offer *Offer) error {
 	err := r.db.Where("id = ?", id).Updates(offer).Error
 	if err != nil {
@@ -69,6 +75,7 @@ func (r *offerRepository) Update(id string, offer *Offer) error {
 	return nil
 }
 
+// Delete deletes the offer record matching id.
 func (r *offerRepository) Delete(id string) error {
 	err := r.db.Where("id = ?", id).Delete(&Offer{}).Error
 	if err != nil {
@@ -81,6 +88,8 @@ func (r *offerRepository) Delete(id string) error {
 // OfferUsage CRUD
 // ---------------------------------------------------------------------------
 
+// GetOfferUsages returns offer usage records ordered by created_at desc, filtering by
+// offerId, reservationId, and guestId when non-empty.
 func (r *offerRepository) GetOfferUsages(offerId, reservationId, guestId string) ([]OfferUsage, error) {
 	var usages []OfferUsage
 	q := r.db.Order("created_at desc")
@@ -100,6 +109,7 @@ func (r *offerRepository) GetOfferUsages(offerId, reservationId, guestId string)
 	return usages, nil
 }
 
+// GetOfferUsageById returns the offer usage record matching id or an error if not found.
 func (r *offerRepository) GetOfferUsageById(id string) (*OfferUsage, error) {
 	var usage OfferUsage
 	err := r.db.Where("id = ?", id).First(&usage).Error
@@ -109,6 +119,7 @@ func (r *offerRepository) GetOfferUsageById(id string) (*OfferUsage, error) {
 	return &usage, nil
 }
 
+// CreateOfferUsage inserts a new OfferUsage record into the database.
 func (r *offerRepository) CreateOfferUsage(usage *OfferUsage) error {
 	return r.db.Create(usage).Error
 }

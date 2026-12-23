@@ -12,6 +12,7 @@ type NotificationService struct {
 	repo NotificationRepositoryInterface
 }
 
+// NewNotificationService constructs a NotificationService backed by the given repository.
 func NewNotificationService(repo NotificationRepositoryInterface) *NotificationService {
 	return &NotificationService{repo: repo}
 }
@@ -42,7 +43,8 @@ func (s *NotificationService) NotifyFinanceDeposit(deposit int, guestName, guest
 	return s.repo.CreateMany(items)
 }
 
-// NotifyDirtyRoom sends notifications to housekeeping and staff when a room is marked dirty
+// NotifyDirtyRoom creates unread cleaning_task notifications for housekeeping users
+// (or fallback staff roles) and asynchronously dispatches FCM push notifications.
 func (s *NotificationService) NotifyDirtyRoom(roomName, roomCode, roomId string) error {
 	ids, err := s.repo.GetHousekeepingUserIds()
 	if err != nil {
@@ -84,7 +86,8 @@ func (s *NotificationService) NotifyDirtyRoom(roomName, roomCode, roomId string)
 	return nil
 }
 
-// NotifyRoomCleaned sends notifications to frontdesk and admin when a room is cleaned
+// NotifyRoomCleaned creates unread room_cleaned notifications for reception, manager,
+// and admin users and asynchronously dispatches FCM push notifications.
 func (s *NotificationService) NotifyRoomCleaned(roomName, roomCode, roomId string) error {
 	ids, err := s.repo.GetReceptionAndAdminUserIds()
 	if err != nil {
@@ -184,18 +187,22 @@ func (s *NotificationService) NotifyHousekeepingAssigned(userIds []string, roomN
 	return nil
 }
 
+// SaveDeviceToken registers or updates an FCM device token for userId and deviceType.
 func (s *NotificationService) SaveDeviceToken(userId, token, deviceType string) error {
 	return s.repo.SaveDeviceToken(userId, token, deviceType)
 }
 
+// GetMine returns all notifications belonging to userId ordered newest first.
 func (s *NotificationService) GetMine(userId string) ([]Notification, error) {
 	return s.repo.GetByUser(userId)
 }
 
+// GetUnreadCount returns the number of unread notifications for userId.
 func (s *NotificationService) GetUnreadCount(userId string) (int64, error) {
 	return s.repo.GetUnreadCount(userId)
 }
 
+// MarkRead marks the notification identified by id and owned by userId as read.
 func (s *NotificationService) MarkRead(id, userId string) error {
 	return s.repo.MarkRead(id, userId)
 }

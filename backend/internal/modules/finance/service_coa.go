@@ -8,14 +8,17 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
+// GetAllCOA returns all chart of account records from the repository.
 func (s *financeService) GetAllCOA() ([]ChartOfAccount, error) {
 	return s.repo.GetAllCOA()
 }
 
+// GetCOAByCode retrieves a single chart of account record matching the given code.
 func (s *financeService) GetCOAByCode(code string) (*ChartOfAccount, error) {
 	return s.repo.GetCOAByCode(code)
 }
 
+// CreateCOA constructs and persists a new chart of account entry from req.
 func (s *financeService) CreateCOA(req *dto.CreateCOARequest) (*ChartOfAccount, error) {
 	coa := &ChartOfAccount{
 		Code:      req.Code,
@@ -30,6 +33,7 @@ func (s *financeService) CreateCOA(req *dto.CreateCOARequest) (*ChartOfAccount, 
 	return coa, nil
 }
 
+// UpdateCOA updates non-empty name and type fields on the chart of account identified by code.
 func (s *financeService) UpdateCOA(code string, req *dto.UpdateCOARequest) error {
 	coa := &ChartOfAccount{
 		UpdatedAt: time.Now(),
@@ -43,10 +47,12 @@ func (s *financeService) UpdateCOA(code string, req *dto.UpdateCOARequest) error
 	return s.repo.UpdateCOA(coa, code)
 }
 
+// DeleteCOA deletes the chart of account record identified by code.
 func (s *financeService) DeleteCOA(code string) error {
 	return s.repo.DeleteCOA(code)
 }
 
+// ImportCOA parses the first sheet of an uploaded Excel file (skipping the header row and rows with fewer than 3 columns or empty code) and bulk upserts chart of account records.
 func (s *financeService) ImportCOA(file multipart.File) error {
 	f, err := excelize.OpenReader(file)
 	if err != nil {

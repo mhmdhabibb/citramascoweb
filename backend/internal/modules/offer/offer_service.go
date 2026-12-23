@@ -12,10 +12,12 @@ type offerService struct {
 	repo OfferRepositoryInterface
 }
 
+// NewOfferService creates a new offerService backed by the provided OfferRepositoryInterface.
 func NewOfferService(repo OfferRepositoryInterface) *offerService {
 	return &offerService{repo: repo}
 }
 
+// GetAll returns all active offers from the repository.
 func (s *offerService) GetAll() ([]Offer, error) {
 
 	offers, err := s.repo.GetAll()
@@ -27,6 +29,7 @@ func (s *offerService) GetAll() ([]Offer, error) {
 	return offers, nil
 
 }
+// GetAlls returns all offers regardless of status from the repository.
 func (s *offerService) GetAlls() ([]Offer, error) {
 
 	offers, err := s.repo.GetAlls()
@@ -39,6 +42,7 @@ func (s *offerService) GetAlls() ([]Offer, error) {
 
 }
 
+// GetById returns the offer with matching id, or "Offer Not Found!" on repository error.
 func (s *offerService) GetById(id string) (*Offer, error) {
 	offer, err := s.repo.GetById(id)
 	if err != nil {
@@ -48,6 +52,8 @@ func (s *offerService) GetById(id string) (*Offer, error) {
 	return offer, nil
 }
 
+// Create validates req.Title and valid_start/valid_end dates, computes the discounted price
+// when Price is provided, defaults status to draft, generates a UUID, and persists the offer.
 func (s *offerService) Create(req *dto.CreateOfferRequest) error {
 
 	if req.Title == "" {
@@ -118,6 +124,8 @@ func (s *offerService) Create(req *dto.CreateOfferRequest) error {
 
 }
 
+// Update loads the existing offer by id, parses valid_start/valid_end dates, recalculates
+// Discounted price, optionally updates image and status, and saves the changes.
 func (s *offerService) Update(id string, req *dto.UpdateOfferRequest) error {
 
 	offer, err := s.repo.GetById(id)
@@ -170,6 +178,7 @@ func (s *offerService) Update(id string, req *dto.UpdateOfferRequest) error {
 	return s.repo.Update(id, offer)
 }
 
+// Delete verifies the offer exists before removing it via the repository.
 func (s *offerService) Delete(id string) error {
 
 	_, err := s.repo.GetById(id)
@@ -189,10 +198,12 @@ func (s *offerService) Delete(id string) error {
 // OfferUsage Service Methods
 // ---------------------------------------------------------------------------
 
+// GetOfferUsages returns offer usage records optionally filtered by offerId, reservationId, and guestId.
 func (s *offerService) GetOfferUsages(offerId, reservationId, guestId string) ([]OfferUsage, error) {
 	return s.repo.GetOfferUsages(offerId, reservationId, guestId)
 }
 
+// GetOfferUsageById returns the offer usage record with matching id, or an error if not found.
 func (s *offerService) GetOfferUsageById(id string) (*OfferUsage, error) {
 	usage, err := s.repo.GetOfferUsageById(id)
 	if err != nil {
@@ -201,6 +212,8 @@ func (s *offerService) GetOfferUsageById(id string) (*OfferUsage, error) {
 	return usage, nil
 }
 
+// CreateOfferUsage validates that offer_id and reservation_id are non-empty, generates a UUID,
+// persists a new OfferUsage record, and returns it.
 func (s *offerService) CreateOfferUsage(req *dto.CreateOfferUsageRequest) (*OfferUsage, error) {
 	if req.OfferId == "" || req.ReservationId == "" {
 		return nil, errors.New("offer_id and reservation_id are required")

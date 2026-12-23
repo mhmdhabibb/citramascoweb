@@ -26,6 +26,8 @@ type authService struct {
 	httpClient *http.Client
 }
 
+// NewAuthService creates a new AuthService using the given GORM database handle
+// and an HTTP client configured with a 15-second timeout and TLS verification skipped.
 func NewAuthService(db *gorm.DB) AuthService {
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
@@ -39,6 +41,8 @@ func NewAuthService(db *gorm.DB) AuthService {
 	}
 }
 
+// getExternalBaseURL returns the trimmed base URL for the external HRIS auth API
+// from EXTERNAL_AUTH_URL, defaulting to https://api-hr.lnginternasional.com.
 func (s *authService) getExternalBaseURL() string {
 	url := config.Config("EXTERNAL_AUTH_URL")
 	if url == "" {
@@ -47,6 +51,8 @@ func (s *authService) getExternalBaseURL() string {
 	return strings.TrimRight(url, "/")
 }
 
+// extractDepartmentAndPosition safely reads the department and position names
+// from an ExternalUser's nested Employee record, returning empty strings if missing.
 func extractDepartmentAndPosition(user *ExternalUser) (deptName, posName string) {
 	if user == nil || user.Employee == nil {
 		return "", ""
@@ -60,6 +66,8 @@ func extractDepartmentAndPosition(user *ExternalUser) (deptName, posName string)
 	return deptName, posName
 }
 
+// fetchUserPermissions queries distinct non-deleted permission names assigned to
+// userId via the user_roles and role_permissions join tables.
 func (s *authService) fetchUserPermissions(userId string) []string {
 	var permissions []string
 	s.db.Table("permissions").
@@ -71,6 +79,9 @@ func (s *authService) fetchUserPermissions(userId string) []string {
 	return permissions
 }
 
+// SignIn authenticates req against the external HRIS sign-in endpoint, auto-assigns
+// or upgrades the user's local RBAC role based on department/position mapping, enforces
+// shift access rules, and returns a SignInResponse containing tokens, role, and permissions.
 func (s *authService) SignIn(req *SignInRequest) (*SignInResponse, error) {
 	requestBody, err := json.Marshal(req)
 	if err != nil {
@@ -162,6 +173,9 @@ func (s *authService) SignIn(req *SignInRequest) (*SignInResponse, error) {
 	}, nil
 }
 
+// GetProfile fetches the authenticated user's profile from the external HRIS /me endpoint
+// using token, ensures their local RBAC role matches the mapped role when missing or
+// elevated to admin/manager, verifies shift access, and returns the enriched SignInResponse.
 func (s *authService) GetProfile(userId string, token string) (*SignInResponse, error) {
 	endpoint := fmt.Sprintf("%s/api/auth/me", s.getExternalBaseURL())
 	httpReq, err := http.NewRequest(http.MethodGet, endpoint, nil)

@@ -21,17 +21,21 @@ type notificationRepository struct {
 	db *gorm.DB
 }
 
+// NewNotificationRepository constructs a notification repository backed by db and
+// auto-migrates the Notification and UserDeviceToken tables.
 func NewNotificationRepository(db *gorm.DB) NotificationRepositoryInterface {
 	_ = db.AutoMigrate(&Notification{}, &UserDeviceToken{})
 	return &notificationRepository{db: db}
 }
 
+// GetByUser returns all notifications belonging to userId, ordered newest first.
 func (r *notificationRepository) GetByUser(userId string) ([]Notification, error) {
 	var items []Notification
 	err := r.db.Where("user_id = ?", userId).Order("created_at DESC").Find(&items).Error
 	return items, err
 }
 
+// GetUnreadCount returns the count of unread notifications for userId.
 func (r *notificationRepository) GetUnreadCount(userId string) (int64, error) {
 	var count int64
 	err := r.db.Model(&Notification{}).
@@ -40,12 +44,14 @@ func (r *notificationRepository) GetUnreadCount(userId string) (int64, error) {
 	return count, err
 }
 
+// MarkRead sets is_read to true for the notification matching both id and userId.
 func (r *notificationRepository) MarkRead(id, userId string) error {
 	return r.db.Model(&Notification{}).
 		Where("id = ? AND user_id = ?", id, userId).
 		Update("is_read", true).Error
 }
 
+// GetFinanceUserIds returns the IDs of all users holding the active "finance" role.
 func (r *notificationRepository) GetFinanceUserIds() ([]string, error) {
 	var userIds []string
 	err := r.db.Table("user_roles").
@@ -55,6 +61,8 @@ func (r *notificationRepository) GetFinanceUserIds() ([]string, error) {
 	return userIds, err
 }
 
+// GetHousekeepingUserIds returns user IDs with the "housekeeping" role, falling back
+// to "admin", "manager", and "reception" roles when no housekeeping users exist.
 func (r *notificationRepository) GetHousekeepingUserIds() ([]string, error) {
 	var userIds []string
 	err := r.db.Table("user_roles").
@@ -73,6 +81,8 @@ func (r *notificationRepository) GetHousekeepingUserIds() ([]string, error) {
 	return userIds, err
 }
 
+// GetReceptionAndAdminUserIds returns user IDs holding the active "admin", "manager",
+// or "reception" roles.
 func (r *notificationRepository) GetReceptionAndAdminUserIds() ([]string, error) {
 	var userIds []string
 	err := r.db.Table("user_roles").
@@ -82,6 +92,7 @@ func (r *notificationRepository) GetReceptionAndAdminUserIds() ([]string, error)
 	return userIds, err
 }
 
+// CreateMany batch-inserts the provided notifications. It is a no-op for an empty slice.
 func (r *notificationRepository) CreateMany(items []Notification) error {
 	if len(items) == 0 {
 		return nil
@@ -89,6 +100,8 @@ func (r *notificationRepository) CreateMany(items []Notification) error {
 	return r.db.Create(&items).Error
 }
 
+// SaveDeviceToken upserts an FCM device token for userId and deviceType, updating the
+// existing record if token already exists. It is a no-op when token is empty.
 func (r *notificationRepository) SaveDeviceToken(userId, token, deviceType string) error {
 	if token == "" {
 		return nil
@@ -109,6 +122,8 @@ func (r *notificationRepository) SaveDeviceToken(userId, token, deviceType strin
 	return r.db.Create(&newToken).Error
 }
 
+// GetDeviceTokensByUserIds returns all non-empty FCM device tokens registered for userIds.
+// Returns nil without querying when userIds is empty.
 func (r *notificationRepository) GetDeviceTokensByUserIds(userIds []string) ([]string, error) {
 	if len(userIds) == 0 {
 		return nil, nil

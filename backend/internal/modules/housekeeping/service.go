@@ -23,6 +23,7 @@ type housekeepingService struct {
 	notifier *notification.NotificationService
 }
 
+// NewHousekeepingService creates a new HousekeepingService using the given repository and optional notifier.
 func NewHousekeepingService(repo HousekeepingRepository, notifier *notification.NotificationService) HousekeepingService {
 	return &housekeepingService{
 		repo:     repo,
@@ -30,6 +31,7 @@ func NewHousekeepingService(repo HousekeepingRepository, notifier *notification.
 	}
 }
 
+// GetDirtyRooms lists all dirty room units paired with their resolved operational status and any active housekeeping task.
 func (s *housekeepingService) GetDirtyRooms() ([]DirtyRoomUnitItem, error) {
 	dirtyUnits, err := s.repo.GetDirtyRoomUnits()
 	if err != nil {
@@ -51,6 +53,7 @@ func (s *housekeepingService) GetDirtyRooms() ([]DirtyRoomUnitItem, error) {
 	return items, nil
 }
 
+// GetAvailableHKStaff merges HRIS shift roster entries with local RBAC housekeeping users, optionally filtering to staff currently on shift.
 func (s *housekeepingService) GetAvailableHKStaff(token string, targetTime time.Time, onlyOnShift bool) ([]HKStaffShiftItem, error) {
 	loc := wibLocation()
 	if targetTime.IsZero() {
@@ -105,6 +108,7 @@ func (s *housekeepingService) GetAvailableHKStaff(token string, targetTime time.
 	return items, nil
 }
 
+// buildStaffShiftItemFromRoster converts an HRIS shift roster entry into an HKStaffShiftItem and evaluates shift status at targetTime.
 func buildStaffShiftItemFromRoster(uid string, entry hrisShiftRoster, targetTime time.Time) HKStaffShiftItem {
 	staffName := uid
 	if entry.Employee != nil && entry.Employee.Name != "" {
@@ -130,10 +134,12 @@ func buildStaffShiftItemFromRoster(uid string, entry hrisShiftRoster, targetTime
 	return item
 }
 
+// GetTasks retrieves housekeeping tasks matching the provided optional filters.
 func (s *housekeepingService) GetTasks(status, roomUnitId, assignedTo, shiftName string) ([]HousekeepingTask, error) {
 	return s.repo.GetTasks(status, roomUnitId, assignedTo, shiftName)
 }
 
+// GetTaskById retrieves a single housekeeping task by its ID.
 func (s *housekeepingService) GetTaskById(id string) (*HousekeepingTask, error) {
 	return s.repo.GetTaskById(id)
 }

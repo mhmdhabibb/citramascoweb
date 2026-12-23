@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// SyncFacilities verifies that roomId exists, replaces its facility links, and
+// returns the updated list of RoomFacility records.
 func (s *roomService) SyncFacilities(roomId string, facilityIds []string) ([]RoomFacility, error) {
 	if _, err := s.roomRepo.GetById(roomId); err != nil {
 		return nil, err
@@ -16,14 +18,18 @@ func (s *roomService) SyncFacilities(roomId string, facilityIds []string) ([]Roo
 	return s.roomRepo.GetFacilities(roomId)
 }
 
+// GetFacilities returns all facility links associated with roomId.
 func (s *roomService) GetFacilities(roomId string) ([]RoomFacility, error) {
 	return s.roomRepo.GetFacilities(roomId)
 }
 
+// GetPhotos returns all photos associated with roomId.
 func (s *roomService) GetPhotos(roomId string) ([]RoomPhoto, error) {
 	return s.roomRepo.GetPhotos(roomId)
 }
 
+// AddPhotos verifies that roomId exists, enforces MaxRoomPhotos against the
+// existing photo count, saves the new photos, and returns the updated list.
 func (s *roomService) AddPhotos(roomId string, urls []string) ([]RoomPhoto, error) {
 	if _, err := s.roomRepo.GetById(roomId); err != nil {
 		return nil, err
@@ -43,26 +49,33 @@ func (s *roomService) AddPhotos(roomId string, urls []string) ([]RoomPhoto, erro
 	return s.roomRepo.GetPhotos(roomId)
 }
 
+// DeletePhoto removes photoId from roomId via the repository.
 func (s *roomService) DeletePhoto(roomId, photoId string) error {
 	return s.roomRepo.DeletePhoto(roomId, photoId)
 }
 
+// SetPrimaryPhoto designates photoId as the primary photo for roomId.
 func (s *roomService) SetPrimaryPhoto(roomId, photoId string) error {
 	return s.roomRepo.SetPrimaryPhoto(roomId, photoId)
 }
 
+// FilerByCategory returns rooms belonging to categoryId.
 func (s *roomService) FilerByCategory(categoryId string) ([]Room, error) {
 	return s.roomRepo.FilerByCategory(categoryId)
 }
 
+// FilterByType returns rooms belonging to typeId.
 func (s *roomService) FilterByType(typeId string) ([]Room, error) {
 	return s.roomRepo.FilterByType(typeId)
 }
 
+// Filter returns rooms filtered by status, availabilityStatus, and date range.
 func (s *roomService) Filter(status, availabilityStatus string, checkinDate, checkoutDate time.Time) ([]Room, error) {
 	return s.roomRepo.Filter(status, availabilityStatus, checkinDate, checkoutDate)
 }
 
+// UpdateStatus validates statusStr, updates the room's physical status in the
+// repository, and emits dirty/cleaned notifications via notifService when configured.
 func (s *roomService) UpdateStatus(id string, statusStr string) error {
 	log.Printf("[DEBUG][ROOM-SERVICE] Memproses request perubahan status kamar ID: %s, Payload: '%s'", id, statusStr)
 

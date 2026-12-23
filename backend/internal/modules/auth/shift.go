@@ -11,6 +11,10 @@ import (
 	"time"
 )
 
+// checkShiftAccess verifies whether user is permitted to access the system at the current
+// WIB time based on their HRIS shift roster (with a 30-minute tolerance window).
+// It bypasses validation when BYPASS_SHIFT_CHECK is "true", for admin/manager roles, or
+// when no employee ID, roster entry, or active working shift exists for today.
 func (s *authService) checkShiftAccess(token string, user *ExternalUser, roleSlug string) error {
 	if config.Config("BYPASS_SHIFT_CHECK") == "true" {
 		return nil

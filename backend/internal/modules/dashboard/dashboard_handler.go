@@ -11,11 +11,14 @@ type DashboardHandler struct {
 	service DashboardService
 }
 
+// NewDashboardHandler constructs a DashboardHandler backed by the given DashboardService.
 func NewDashboardHandler(service DashboardService) *DashboardHandler {
 	return &DashboardHandler{service: service}
 }
 
-// Mengubah nama fungsi menjadi GetDashboardData agar selaras dengan Service Layer
+// GetDashboardData handles GET /dashboard/summary, binding range query parameters into
+// dto.DashboardParam, delegating to the service, and returning card stats, revenue chart,
+// and booking breakdown data as JSON. Returns 400 on invalid query params or 500 on service error.
 func (h *DashboardHandler) GetDashboardData(c *gin.Context) {
 	var param dto.DashboardParam
 

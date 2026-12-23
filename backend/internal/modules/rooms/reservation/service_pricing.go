@@ -10,6 +10,9 @@ import (
 	"time"
 )
 
+// calculateRoomPricing computes the nightly rate, weekend rate, rate plan name, whether a weekend rate applies,
+// total rate, and per-night breakdown for a room over [checkinDate, checkoutDate).
+// It prioritizes an explicit roomRateId, then room defaults, and applies dynamic daily rates when no explicit rate is selected.
 func (s *reservationService) calculateRoomPricing(
 	roomData *rooms.Room,
 	roomRateId *string,
@@ -104,6 +107,8 @@ func (s *reservationService) calculateRoomPricing(
 	return nightlyRate, wkRate, rateName, weekendActive, sum, breakdown
 }
 
+// validateOfferCode checks that offerCode exists, is active for both today and checkinDate, has remaining quota,
+// and satisfies minimum night requirements. It returns either a percentage discount or fixed discount amount.
 func (s *reservationService) validateOfferCode(offerCode string, checkinDate time.Time, totalNight int) (discountPct int, discountFixed float64, err error) {
 	offerData, err := s.roomRepo.GetOfferByCode(offerCode)
 	if err != nil {
@@ -143,6 +148,8 @@ func (s *reservationService) validateOfferCode(offerCode string, checkinDate tim
 	return 0, 0, nil
 }
 
+// CalculateQuote computes a detailed pricing quote for single-room or multi-room reservation requests,
+// including nightly breakdowns, extra person charges, extras/inclusions, room/offer discounts, surcharge, tax, and balance due.
 func (s *reservationService) CalculateQuote(req *dto.CalculateQuoteRequest) (*dto.QuoteResponse, error) {
 	checkinCustom, err := dto.ParseCustomDate(req.CheckInDate)
 	if err != nil || checkinCustom == nil {
@@ -333,6 +340,8 @@ func (s *reservationService) CalculateQuote(req *dto.CalculateQuoteRequest) (*dt
 	}, nil
 }
 
+// recalculateSummary recomputes extras total, received payments, tax, grand total, balance due,
+// and transaction status for the reservation identified by reservationId and persists the updated record.
 func (s *reservationService) recalculateSummary(reservationId string) error {
 	res, err := s.reservationRepo.GetById(reservationId)
 	if err != nil {
@@ -390,6 +399,8 @@ func (s *reservationService) recalculateSummary(reservationId string) error {
 	return s.reservationRepo.Update(res, reservationId)
 }
 
+// ValidateOfferCode validates a promo/offer code against the requested dates and optionally computes the discount
+// amount from req.RoomTotal or the room's calculated rate. Returns Valid=false in the response for business rule failures.
 func (s *reservationService) ValidateOfferCode(req *dto.ValidateOfferRequest) (*dto.ValidateOfferResponse, error) {
 	code := strings.TrimSpace(req.Code)
 	if code == "" {

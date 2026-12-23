@@ -2,6 +2,7 @@ package auth
 
 import "strings"
 
+// cleanStr lowercases s and strips spaces, hyphens, underscores, and dots for fuzzy matching.
 func cleanStr(s string) string {
 	s = strings.ToLower(s)
 	s = strings.ReplaceAll(s, " ", "")
@@ -11,7 +12,8 @@ func cleanStr(s string) string {
 	return s
 }
 
-// Map department & position from HRIS to Citramasco role slug
+// mapDepartmentAndPositionToRole maps an ExternalUser's HRIS role, username, department,
+// and position names to a Citramasco RBAC role slug, defaulting to "reception".
 func mapDepartmentAndPositionToRole(user *ExternalUser) string {
 	roleClean := cleanStr(user.Role)
 	usernameClean := cleanStr(user.Username)

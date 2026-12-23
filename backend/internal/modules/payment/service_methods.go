@@ -7,10 +7,12 @@ import (
 	"github.com/google/uuid"
 )
 
+// GetPaymentMethods retrieves payment method configurations, optionally filtering to active methods only.
 func (s *paymentService) GetPaymentMethods(activeOnly bool) ([]PaymentMethodConfig, error) {
 	return s.repo.FindPaymentMethods(activeOnly)
 }
 
+// CreatePaymentMethod applies defaults for category, surcharge type, account code, and active flag before creating a payment method.
 func (s *paymentService) CreatePaymentMethod(req *CreatePaymentMethodRequest) (*PaymentMethodConfig, error) {
 	isActive := true
 	if req.IsActive != nil {
@@ -50,6 +52,7 @@ func (s *paymentService) CreatePaymentMethod(req *CreatePaymentMethodRequest) (*
 	return m, nil
 }
 
+// UpdatePaymentMethod updates provided fields on an existing payment method configuration identified by id.
 func (s *paymentService) UpdatePaymentMethod(id string, req *UpdatePaymentMethodRequest) (*PaymentMethodConfig, error) {
 	m, err := s.repo.FindPaymentMethodById(id)
 	if err != nil {
@@ -83,6 +86,7 @@ func (s *paymentService) UpdatePaymentMethod(id string, req *UpdatePaymentMethod
 	return m, nil
 }
 
+// DeletePaymentMethod deletes the payment method configuration identified by id.
 func (s *paymentService) DeletePaymentMethod(id string) error {
 	return s.repo.DeletePaymentMethod(id)
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// parseAssignedAtTime parses a timestamp string into the WIB timezone, defaulting to now when raw is empty.
 func parseAssignedAtTime(raw string) (time.Time, error) {
 	loc := wibLocation()
 	s := strings.TrimSpace(raw)
@@ -27,6 +28,7 @@ func parseAssignedAtTime(raw string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("invalid assigned_at format '%s'", raw)
 }
 
+// normalizeAssignees merges Assignees, AssignedToUserIds, and AssignedToUserId from req while deduplicating by user or employee ID.
 func normalizeAssignees(req *AssignHousekeepingRequest) []AssigneeInput {
 	seen := make(map[string]bool)
 	out := make([]AssigneeInput, 0)
@@ -83,6 +85,7 @@ type resolvedAssignee struct {
 	IsDayOff    bool
 }
 
+// resolveAssigneeShift populates missing staff and shift fields for an assignee from the HRIS roster map and request-level defaults.
 func resolveAssigneeShift(a AssigneeInput, req *AssignHousekeepingRequest, rosterMap map[string]hrisShiftRoster) resolvedAssignee {
 	res := resolvedAssignee{
 		StaffName:   strings.TrimSpace(a.StaffName),
@@ -152,6 +155,7 @@ func resolveAssigneeShift(a AssigneeInput, req *AssignHousekeepingRequest, roste
 	return res
 }
 
+// AssignDirtyRoom validates room eligibility and active shift constraints, creates the housekeeping task with assignees, and notifies assigned staff.
 func (s *housekeepingService) AssignDirtyRoom(assignedByUserId, token string, req *AssignHousekeepingRequest) (*HousekeepingTask, error) {
 	if req == nil || strings.TrimSpace(req.RoomUnitId) == "" {
 		return nil, errors.New("room_unit_id is required")

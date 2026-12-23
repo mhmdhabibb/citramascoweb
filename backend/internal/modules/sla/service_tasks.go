@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// GetTasks normalizes pagination parameters and returns filtered operational tasks with total count.
 func (s *slaService) GetTasks(status, taskType, assignedTo string, page, limit int) ([]OperationalTask, int64, error) {
 	if page <= 0 {
 		page = 1
@@ -20,10 +21,12 @@ func (s *slaService) GetTasks(status, taskType, assignedTo string, page, limit i
 	return s.repo.FindTasks(status, taskType, assignedTo, limit, offset)
 }
 
+// GetTaskById retrieves a single operational task by its ID.
 func (s *slaService) GetTaskById(id string) (*OperationalTask, error) {
 	return s.repo.FindTaskById(id)
 }
 
+// CreateTask generates a TSK- prefixed task number, defaults priority to medium, creates the task, and reloads it.
 func (s *slaService) CreateTask(userId string, req *CreateOperationalTaskRequest) (*OperationalTask, error) {
 	now := time.Now()
 	taskNo := fmt.Sprintf("TSK-%s-%04d", now.Format("060102"), rand.Intn(10000))
@@ -56,6 +59,7 @@ func (s *slaService) CreateTask(userId string, req *CreateOperationalTaskRequest
 	return s.repo.FindTaskById(task.Id)
 }
 
+// AssignTask assigns an operational task to a user, marks it in_progress, and records initial response time and SLA breach status.
 func (s *slaService) AssignTask(taskId string, req *AssignTaskRequest) (*OperationalTask, error) {
 	task, err := s.repo.FindTaskById(taskId)
 	if err != nil {
@@ -80,6 +84,7 @@ func (s *slaService) AssignTask(taskId string, req *AssignTaskRequest) (*Operati
 	return task, nil
 }
 
+// UpdateTaskStatus transitions task status, tracks response/resolution/inspection timestamps and SLA breaches, and syncs cleaning room units to Vacant Clean when resolved or inspected.
 func (s *slaService) UpdateTaskStatus(taskId string, req *UpdateTaskStatusRequest) (*OperationalTask, error) {
 	task, err := s.repo.FindTaskById(taskId)
 	if err != nil {
@@ -127,6 +132,7 @@ func (s *slaService) UpdateTaskStatus(taskId string, req *UpdateTaskStatusReques
 	return s.repo.FindTaskById(taskId)
 }
 
+// GetDailyPerformance returns daily staff SLA performance snapshots for the given date range.
 func (s *slaService) GetDailyPerformance(startDate, endDate string) ([]StaffSLAPerformanceDaily, error) {
 	return s.repo.FindPerformanceSnapshots(startDate, endDate)
 }

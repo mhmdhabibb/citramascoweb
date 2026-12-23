@@ -34,6 +34,7 @@ type paymentService struct {
 	notifier *notification.NotificationService
 }
 
+// NewPaymentService creates a new PaymentService using the given repository and optional notifier.
 func NewPaymentService(repo PaymentRepository, notifier *notification.NotificationService) PaymentService {
 	return &paymentService{
 		repo:     repo,
@@ -41,6 +42,7 @@ func NewPaymentService(repo PaymentRepository, notifier *notification.Notificati
 	}
 }
 
+// maskCardNumber strips non-digits from raw and returns the last four digits masked with XXXX-XXXX-XXXX-.
 func maskCardNumber(raw string) string {
 	cleaned := strings.TrimSpace(raw)
 	if cleaned == "" {
@@ -58,6 +60,7 @@ func maskCardNumber(raw string) string {
 	return "XXXX-XXXX-XXXX-" + string(digits[len(digits)-4:])
 }
 
+// generatePaymentNumber produces a unique payment reference in the format PAY-YYYYMMDD-XXXXXX.
 func generatePaymentNumber() string {
 	randCode, err := utils.GenerateRandomNumberCode(6)
 	if err != nil || randCode == "" {
@@ -66,6 +69,7 @@ func generatePaymentNumber() string {
 	return fmt.Sprintf("PAY-%s-%s", time.Now().Format("20060102"), randCode)
 }
 
+// GetPayments normalizes pagination defaults and returns filtered payments with total count.
 func (s *paymentService) GetPayments(filter PaymentFilter) ([]Payment, int64, error) {
 	if filter.Page <= 0 {
 		filter.Page = 1
@@ -76,10 +80,12 @@ func (s *paymentService) GetPayments(filter PaymentFilter) ([]Payment, int64, er
 	return s.repo.FindPayments(filter)
 }
 
+// GetPaymentById retrieves a single payment by its ID.
 func (s *paymentService) GetPaymentById(id string) (*Payment, error) {
 	return s.repo.FindPaymentById(id)
 }
 
+// GetReservationPayments loads a reservation snapshot and all its payments into a summary response.
 func (s *paymentService) GetReservationPayments(reservationId string) (*ReservationPaymentSummary, error) {
 	snap, err := s.repo.GetReservationSnapshot(reservationId)
 	if err != nil {
@@ -104,10 +110,12 @@ func (s *paymentService) GetReservationPayments(reservationId string) (*Reservat
 	}, nil
 }
 
+// GetSummaryStats returns aggregated payment statistics for the optional date range.
 func (s *paymentService) GetSummaryStats(startDate, endDate string) (*PaymentSummaryStats, error) {
 	return s.repo.GetSummaryStats(startDate, endDate)
 }
 
+// DeletePayment fetches the payment to locate its reservation ID and deletes it while syncing reservation totals.
 func (s *paymentService) DeletePayment(id string) error {
 	p, err := s.repo.FindPaymentById(id)
 	if err != nil {

@@ -14,10 +14,14 @@ type dashboardService struct {
 	repo DashboardRepository
 }
 
+// NewDashboardService constructs a DashboardService backed by the given DashboardRepository.
 func NewDashboardService(repo DashboardRepository) DashboardService {
 	return &dashboardService{repo: repo}
 }
 
+// GetDashboardData computes the date window for param.Range ("today", "weekly", "monthly",
+// defaulting to "weekly") and concurrently fetches card stats, booking breakdown, and
+// monthly revenue chart data. Returns the first repository error if any query fails.
 func (s *dashboardService) GetDashboardData(param dto.DashboardParam) (*dto.DashboardResponse, error) {
 	var startDate, endDate time.Time
 	now := time.Now()

@@ -34,10 +34,13 @@ type roomUnitRepository struct {
 	db *gorm.DB
 }
 
+// NewRoomUnitRepository returns a GORM-backed RoomUnitRepositoryInterface using db.
 func NewRoomUnitRepository(db *gorm.DB) RoomUnitRepositoryInterface {
 	return &roomUnitRepository{db: db}
 }
 
+// GetAll returns all room units ordered by room_number ascending with Room,
+// Floor, and RoomStatus preloaded and status codes synced.
 func (r *roomUnitRepository) GetAll() ([]RoomUnit, error) {
 	var units []RoomUnit
 	err := r.db.Preload("Room").Preload("Room.Category").Preload("Room.Type").Preload("Floor").Preload("RoomStatus").Order("room_number asc").Find(&units).Error
@@ -48,6 +51,8 @@ func (r *roomUnitRepository) GetAll() ([]RoomUnit, error) {
 	return units, nil
 }
 
+// GetById fetches a single room unit by id with related Room, Floor, and
+// RoomStatus associations preloaded and status synced.
 func (r *roomUnitRepository) GetById(id string) (*RoomUnit, error) {
 	var unit RoomUnit
 	err := r.db.Preload("Room").Preload("Room.Category").Preload("Room.Type").Preload("Floor").Preload("RoomStatus").Where("id = ?", id).First(&unit).Error
@@ -58,6 +63,8 @@ func (r *roomUnitRepository) GetById(id string) (*RoomUnit, error) {
 	return &unit, nil
 }
 
+// GetByRoomNumber fetches a single room unit by room_number with associations
+// preloaded and status synced.
 func (r *roomUnitRepository) GetByRoomNumber(roomNumber string) (*RoomUnit, error) {
 	var unit RoomUnit
 	err := r.db.Preload("Room").Preload("Floor").Preload("RoomStatus").Where("room_number = ?", roomNumber).First(&unit).Error
@@ -68,6 +75,8 @@ func (r *roomUnitRepository) GetByRoomNumber(roomNumber string) (*RoomUnit, erro
 	return &unit, nil
 }
 
+// GetByRoomId returns all room units for roomId ordered by room_number ascending
+// with associations preloaded and statuses synced.
 func (r *roomUnitRepository) GetByRoomId(roomId string) ([]RoomUnit, error) {
 	var units []RoomUnit
 	err := r.db.Preload("Room").Preload("Floor").Preload("RoomStatus").Where("room_id = ?", roomId).Order("room_number asc").Find(&units).Error
@@ -78,6 +87,8 @@ func (r *roomUnitRepository) GetByRoomId(roomId string) ([]RoomUnit, error) {
 	return units, nil
 }
 
+// GetByFloorId returns all room units on floorId ordered by room_number ascending
+// with associations preloaded and statuses synced.
 func (r *roomUnitRepository) GetByFloorId(floorId string) ([]RoomUnit, error) {
 	var units []RoomUnit
 	err := r.db.Preload("Room").Preload("Floor").Preload("RoomStatus").Where("floor_id = ?", floorId).Order("room_number asc").Find(&units).Error
@@ -88,6 +99,9 @@ func (r *roomUnitRepository) GetByFloorId(floorId string) ([]RoomUnit, error) {
 	return units, nil
 }
 
+// GetByFilterWithDates filters room units by optional roomId and floorId,
+// queries active reservations when dates are provided, and computes each unit's
+// OperationalStatus, IsAvailable, and AvailabilityStatus.
 func (r *roomUnitRepository) GetByFilterWithDates(roomId, floorId string, checkInDate, checkOutDate *time.Time) ([]RoomUnit, error) {
 	var units []RoomUnit
 	q := r.db.Preload("Room").Preload("Floor").Preload("RoomStatus")
@@ -181,7 +195,8 @@ func (r *roomUnitRepository) GetByFilterWithDates(roomId, floorId string, checkI
 	return units, nil
 }
 
-// GetNextAvailableUnit mencari kamar kosong pertama secara berurutan (Lantai terendah & No Kamar terkecil dulu)
+// GetNextAvailableUnit returns the first vacant clean unit for roomId ordered
+// by lowest floor number and then lowest room number.
 func (r *roomUnitRepository) GetNextAvailableUnit(roomId string) (*RoomUnit, error) {
 	var unit RoomUnit
 	err := r.db.Joins("LEFT JOIN floors ON floors.id = room_units.floor_id").
@@ -196,22 +211,27 @@ func (r *roomUnitRepository) GetNextAvailableUnit(roomId string) (*RoomUnit, err
 	return &unit, nil
 }
 
+// Create inserts a new room unit record into the database.
 func (r *roomUnitRepository) Create(unit *RoomUnit) error {
 	return r.db.Create(unit).Error
 }
 
+// Update updates the room unit record matching id with non-zero fields from unit.
 func (r *roomUnitRepository) Update(unit *RoomUnit, id string) error {
 	return r.db.Model(&RoomUnit{}).Where("id = ?", id).Updates(unit).Error
 }
 
+// UpdateStatus updates only the status column of the room unit matching id.
 func (r *roomUnitRepository) UpdateStatus(id string, status string) error {
 	return r.db.Model(&RoomUnit{}).Where("id = ?", id).Update("status", status).Error
 }
 
+// UpdateRoomStatusId updates only the room_status_id foreign key for unit id.
 func (r *roomUnitRepository) UpdateRoomStatusId(id string, statusId *string) error {
 	return r.db.Model(&RoomUnit{}).Where("id = ?", id).Update("room_status_id", statusId).Error
 }
 
+// Delete removes the room unit record matching id.
 func (r *roomUnitRepository) Delete(id string) error {
 	return r.db.Where("id = ?", id).Delete(&RoomUnit{}).Error
 }
@@ -220,6 +240,7 @@ func (r *roomUnitRepository) Delete(id string) error {
 // RoomStatus CRUD
 // ---------------------------------------------------------------------------
 
+// GetAllStatuses returns all room status master records ordered by code ascending.
 func (r *roomUnitRepository) GetAllStatuses() ([]RoomStatus, error) {
 	var statuses []RoomStatus
 	err := r.db.Order("code asc").Find(&statuses).Error
@@ -229,6 +250,7 @@ func (r *roomUnitRepository) GetAllStatuses() ([]RoomStatus, error) {
 	return statuses, nil
 }
 
+// GetStatusById fetches a single room status master record matching id.
 func (r *roomUnitRepository) GetStatusById(id string) (*RoomStatus, error) {
 	var status RoomStatus
 	err := r.db.Where("id = ?", id).First(&status).Error
@@ -238,6 +260,7 @@ func (r *roomUnitRepository) GetStatusById(id string) (*RoomStatus, error) {
 	return &status, nil
 }
 
+// GetStatusByCode fetches a single room status master record matching code.
 func (r *roomUnitRepository) GetStatusByCode(code string) (*RoomStatus, error) {
 	var status RoomStatus
 	err := r.db.Where("code = ?", code).First(&status).Error
@@ -247,14 +270,17 @@ func (r *roomUnitRepository) GetStatusByCode(code string) (*RoomStatus, error) {
 	return &status, nil
 }
 
+// CreateStatus inserts a new room status master record into the database.
 func (r *roomUnitRepository) CreateStatus(status *RoomStatus) error {
 	return r.db.Create(status).Error
 }
 
+// UpdateStatusModel updates the room status master record matching id.
 func (r *roomUnitRepository) UpdateStatusModel(status *RoomStatus, id string) error {
 	return r.db.Model(&RoomStatus{}).Where("id = ?", id).Updates(status).Error
 }
 
+// DeleteStatus removes the room status master record matching id.
 func (r *roomUnitRepository) DeleteStatus(id string) error {
 	return r.db.Where("id = ?", id).Delete(&RoomStatus{}).Error
 }

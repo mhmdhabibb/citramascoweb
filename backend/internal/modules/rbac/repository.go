@@ -37,6 +37,7 @@ type rbacRepo struct {
 	db *gorm.DB
 }
 
+// NewRbacRepository creates a new RbacRepository backed by the given GORM database.
 func NewRbacRepository(db *gorm.DB) RbacRepository {
 	return &rbacRepo{db: db}
 }
@@ -45,12 +46,15 @@ func NewRbacRepository(db *gorm.DB) RbacRepository {
 // ROLES
 // -------------------------------------------------------------
 
+// FindAllRoles returns all roles with their Permissions preloaded, ordered by created_at ascending.
 func (r *rbacRepo) FindAllRoles() ([]Role, error) {
 	var roles []Role
 	err := r.db.Preload("Permissions").Order("created_at asc").Find(&roles).Error
 	return roles, err
 }
 
+// FindRoleById returns the role with matching id and preloaded Permissions,
+// or (nil, nil) if no matching record exists.
 func (r *rbacRepo) FindRoleById(id string) (*Role, error) {
 	var role Role
 	err := r.db.Preload("Permissions").First(&role, "id = ?", id).Error
@@ -63,6 +67,8 @@ func (r *rbacRepo) FindRoleById(id string) (*Role, error) {
 	return &role, nil
 }
 
+// FindRoleBySlug returns the role with matching slug and preloaded Permissions,
+// or (nil, nil) if no matching record exists.
 func (r *rbacRepo) FindRoleBySlug(slug string) (*Role, error) {
 	var role Role
 	err := r.db.Preload("Permissions").First(&role, "slug = ?", slug).Error
@@ -75,10 +81,13 @@ func (r *rbacRepo) FindRoleBySlug(slug string) (*Role, error) {
 	return &role, nil
 }
 
+// CreateRole inserts a new Role record into the database.
 func (r *rbacRepo) CreateRole(role *Role) error {
 	return r.db.Create(role).Error
 }
 
+// UpdateRole updates non-empty name/slug fields, non-nil description, and updated_at
+// for the role identified by id.
 func (r *rbacRepo) UpdateRole(id string, role *Role) error {
 	updates := map[string]interface{}{
 		"updated_at": time.Now(),
@@ -96,6 +105,7 @@ func (r *rbacRepo) UpdateRole(id string, role *Role) error {
 	return r.db.Model(&Role{}).Where("id = ?", id).Updates(updates).Error
 }
 
+// DeleteRole removes a role and its role_permissions and user_roles pivot rows in a transaction.
 func (r *rbacRepo) DeleteRole(id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		// Clean pivot records
@@ -109,6 +119,8 @@ func (r *rbacRepo) DeleteRole(id string) error {
 	})
 }
 
+// SyncRolePermissions replaces all role_permissions rows for roleId with permissionIds
+// inside a database transaction.
 func (r *rbacRepo) SyncRolePermissions(roleId string, permissionIds []string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		// Delete existing associations
@@ -135,6 +147,8 @@ func (r *rbacRepo) SyncRolePermissions(roleId string, permissionIds []string) er
 // PERMISSIONS
 // -------------------------------------------------------------
 
+// FindAllPermissions returns permissions ordered by module and name, filtering by module
+// when it is non-empty and not "all".
 func (r *rbacRepo) FindAllPermissions(module string) ([]Permission, error) {
 	var permissions []Permission
 	query := r.db.Order("module asc, name asc")
@@ -145,6 +159,7 @@ func (r *rbacRepo) FindAllPermissions(module string) ([]Permission, error) {
 	return permissions, err
 }
 
+// FindPermissionById returns the permission with matching id, or (nil, nil) if not found.
 func (r *rbacRepo) FindPermissionById(id string) (*Permission, error) {
 	var permission Permission
 	err := r.db.First(&permission, "id = ?", id).Error
@@ -157,10 +172,13 @@ func (r *rbacRepo) FindPermissionById(id string) (*Permission, error) {
 	return &permission, nil
 }
 
+// CreatePermission inserts a new Permission record into the database.
 func (r *rbacRepo) CreatePermission(permission *Permission) error {
 	return r.db.Create(permission).Error
 }
 
+// UpdatePermission updates non-empty name/module fields, non-nil description, and updated_at
+// for the permission identified by id.
 func (r *rbacRepo) UpdatePermission(id string, permission *Permission) error {
 	updates := map[string]interface{}{
 		"updated_at": time.Now(),
@@ -178,6 +196,7 @@ func (r *rbacRepo) UpdatePermission(id string, permission *Permission) error {
 	return r.db.Model(&Permission{}).Where("id = ?", id).Updates(updates).Error
 }
 
+// DeletePermission removes a permission and its role_permissions pivot rows in a transaction.
 func (r *rbacRepo) DeletePermission(id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("permission_id = ?", id).Delete(&RolePermission{}).Error; err != nil {
@@ -187,6 +206,7 @@ func (r *rbacRepo) DeletePermission(id string) error {
 	})
 }
 
+// GetDistinctModules returns a sorted list of distinct permission module names.
 func (r *rbacRepo) GetDistinctModules() ([]string, error) {
 	var modules []string
 	err := r.db.Model(&Permission{}).Distinct().Order("module asc").Pluck("module", &modules).Error
@@ -197,18 +217,22 @@ func (r *rbacRepo) GetDistinctModules() ([]string, error) {
 // USER ROLES
 // -------------------------------------------------------------
 
+// FindUserRolesByUserId returns all UserRole rows for userId with Role and Role.Permissions preloaded.
 func (r *rbacRepo) FindUserRolesByUserId(userId string) ([]UserRole, error) {
 	var userRoles []UserRole
 	err := r.db.Preload("Role").Preload("Role.Permissions").Where("user_id = ?", userId).Find(&userRoles).Error
 	return userRoles, err
 }
 
+// FindUsersByRoleId returns all UserRole rows for roleId with Role preloaded.
 func (r *rbacRepo) FindUsersByRoleId(roleId string) ([]UserRole, error) {
 	var userRoles []UserRole
 	err := r.db.Preload("Role").Where("role_id = ?", roleId).Find(&userRoles).Error
 	return userRoles, err
 }
 
+// AssignUserRole upserts a user-role assignment: if the pair exists it updates assigned_by
+// and assigned_at; otherwise it inserts a new UserRole row.
 func (r *rbacRepo) AssignUserRole(userRole *UserRole) error {
 	var existing UserRole
 	err := r.db.Where("user_id = ? AND role_id = ?", userRole.UserId, userRole.RoleId).First(&existing).Error
@@ -227,10 +251,13 @@ func (r *rbacRepo) AssignUserRole(userRole *UserRole) error {
 	return r.db.Create(userRole).Error
 }
 
+// RevokeUserRole deletes the UserRole row matching userId and roleId.
 func (r *rbacRepo) RevokeUserRole(userId string, roleId string) error {
 	return r.db.Where("user_id = ? AND role_id = ?", userId, roleId).Delete(&UserRole{}).Error
 }
 
+// GetUserPermissions returns distinct non-deleted permissions granted to userId through
+// their assigned roles, ordered by module and name.
 func (r *rbacRepo) GetUserPermissions(userId string) ([]Permission, error) {
 	var permissions []Permission
 	err := r.db.Distinct().

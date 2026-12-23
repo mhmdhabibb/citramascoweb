@@ -19,15 +19,18 @@ type serviceRequestRepository struct {
 	db *gorm.DB
 }
 
+// NewServiceRequestRepository auto-migrates the ServiceRequest table and returns a repository backed by db.
 func NewServiceRequestRepository(db *gorm.DB) ServiceRequestRepositoryInterface {
 	_ = db.AutoMigrate(&ServiceRequest{})
 	return &serviceRequestRepository{db: db}
 }
 
+// Create inserts a new ServiceRequest record.
 func (r *serviceRequestRepository) Create(req *ServiceRequest) error {
 	return r.db.Create(req).Error
 }
 
+// GetAll retrieves service requests with Room preloaded ordered by created_at descending, filtering by status unless empty or "all".
 func (r *serviceRequestRepository) GetAll(status string) ([]ServiceRequest, error) {
 	var items []ServiceRequest
 	query := r.db.Preload("Room").Order("created_at DESC")
@@ -38,6 +41,7 @@ func (r *serviceRequestRepository) GetAll(status string) ([]ServiceRequest, erro
 	return items, err
 }
 
+// GetById retrieves a single service request by id with its Room relation preloaded.
 func (r *serviceRequestRepository) GetById(id string) (*ServiceRequest, error) {
 	var item ServiceRequest
 	err := r.db.Preload("Room").Where("id = ?", id).First(&item).Error
@@ -47,6 +51,7 @@ func (r *serviceRequestRepository) GetById(id string) (*ServiceRequest, error) {
 	return &item, nil
 }
 
+// AssignTask sets status to assigned_to_housekeeper and updates reception notes, optional assignee, and optional priority.
 func (r *serviceRequestRepository) AssignTask(id string, assignedUserId string, notes string, priority string) error {
 	updates := map[string]interface{}{
 		"status":               StatusAssignedToHousekeeper,
@@ -62,6 +67,7 @@ func (r *serviceRequestRepository) AssignTask(id string, assignedUserId string, 
 	return r.db.Model(&ServiceRequest{}).Where("id = ?", id).Updates(updates).Error
 }
 
+// CompleteTask marks the request completed with damage charge, resolution duration, and optional SLA breach details.
 func (r *serviceRequestRepository) CompleteTask(id string, damageCharge int, resMinutes int, isBreached bool, breachReason string) error {
 	now := time.Now()
 	updates := map[string]interface{}{
@@ -78,6 +84,7 @@ func (r *serviceRequestRepository) CompleteTask(id string, damageCharge int, res
 	return r.db.Model(&ServiceRequest{}).Where("id = ?", id).Updates(updates).Error
 }
 
+// Cancel updates the service request status to cancelled.
 func (r *serviceRequestRepository) Cancel(id string) error {
 	return r.db.Model(&ServiceRequest{}).Where("id = ?", id).Update("status", StatusCancelled).Error
 }

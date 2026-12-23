@@ -26,18 +26,22 @@ type guestService struct {
 	repo GuestRepository
 }
 
+// NewGuestService creates a new GuestService backed by the provided GuestRepository.
 func NewGuestService(repo GuestRepository) GuestService {
 	return &guestService{repo: repo}
 }
 
+// GetAllIdentityTypes returns all identity types from the repository.
 func (s *guestService) GetAllIdentityTypes() ([]IdentityType, error) {
 	return s.repo.FindIdentityTypes()
 }
 
+// GetIdentityTypeById returns the identity type with matching id from the repository.
 func (s *guestService) GetIdentityTypeById(id string) (*IdentityType, error) {
 	return s.repo.FindIdentityTypeById(id)
 }
 
+// CreateIdentityType generates a UUID, creates an IdentityType from req, and persists it.
 func (s *guestService) CreateIdentityType(req *CreateIdentityTypeRequest) (*IdentityType, error) {
 	entity := &IdentityType{
 		Id:        uuid.New().String(),
@@ -51,6 +55,7 @@ func (s *guestService) CreateIdentityType(req *CreateIdentityTypeRequest) (*Iden
 	return entity, nil
 }
 
+// UpdateIdentityType loads the identity type by id, updates its name and timestamp, and saves it.
 func (s *guestService) UpdateIdentityType(id string, req *UpdateIdentityTypeRequest) (*IdentityType, error) {
 	entity, err := s.repo.FindIdentityTypeById(id)
 	if err != nil {
@@ -64,10 +69,13 @@ func (s *guestService) UpdateIdentityType(id string, req *UpdateIdentityTypeRequ
 	return entity, nil
 }
 
+// DeleteIdentityType removes the identity type identified by id.
 func (s *guestService) DeleteIdentityType(id string) error {
 	return s.repo.DeleteIdentityType(id)
 }
 
+// GetAllGuests returns paginated guests matching search along with the total count.
+// Non-positive page defaults to 1 and non-positive limit defaults to 20.
 func (s *guestService) GetAllGuests(search string, page, limit int) ([]Guest, int64, error) {
 	if page <= 0 {
 		page = 1
@@ -79,10 +87,14 @@ func (s *guestService) GetAllGuests(search string, page, limit int) ([]Guest, in
 	return s.repo.FindGuests(search, limit, offset)
 }
 
+// GetGuestById returns the guest with matching id from the repository.
 func (s *guestService) GetGuestById(id string) (*Guest, error) {
 	return s.repo.FindGuestById(id)
 }
 
+// CreateGuest validates required fields and optional date_of_birth, resolves alias fields
+// (organization/company/company_name and postal_code/zip_code/postal), applies default
+// country, nationality, and guest_type values, persists the guest, and returns the reloaded record.
 func (s *guestService) CreateGuest(req *CreateGuestRequest) (*Guest, error) {
 	if req.FirstName == "" {
 		return nil, errors.New("first_name is required")
@@ -154,6 +166,8 @@ func (s *guestService) CreateGuest(req *CreateGuestRequest) (*Guest, error) {
 	return s.repo.FindGuestById(entity.Id)
 }
 
+// UpdateGuest loads the guest by id, applies non-empty updates and alias fields from req,
+// parses optional date_of_birth, persists the changes, and returns the reloaded guest.
 func (s *guestService) UpdateGuest(id string, req *UpdateGuestRequest) (*Guest, error) {
 	entity, err := s.repo.FindGuestById(id)
 	if err != nil {
@@ -233,6 +247,7 @@ func (s *guestService) UpdateGuest(id string, req *UpdateGuestRequest) (*Guest, 
 	return s.repo.FindGuestById(id)
 }
 
+// DeleteGuest removes the guest identified by id.
 func (s *guestService) DeleteGuest(id string) error {
 	return s.repo.DeleteGuest(id)
 }

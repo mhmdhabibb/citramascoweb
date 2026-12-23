@@ -10,10 +10,13 @@ import (
 	"github.com/google/uuid"
 )
 
+// GetExtras returns all extras and inclusions attached to the reservation identified by reservationId.
 func (s *reservationService) GetExtras(reservationId string) ([]ReservationExtra, error) {
 	return s.reservationRepo.GetExtrasByReservationId(reservationId)
 }
 
+// AddExtra resolves and persists a new extra/inclusion line for reservationId,
+// then recalculates the reservation summary totals.
 func (s *reservationService) AddExtra(reservationId string, req *dto.ReservationExtraInput) (*ReservationExtra, error) {
 	totalNight, totalGuests := 1, 1
 	if res, err := s.reservationRepo.GetById(reservationId); err == nil && res != nil {
@@ -40,6 +43,7 @@ func (s *reservationService) AddExtra(reservationId string, req *dto.Reservation
 	return &extra, nil
 }
 
+// DeleteExtra removes the extra identified by extraId and recalculates the reservation summary when reservationId is non-empty.
 func (s *reservationService) DeleteExtra(reservationId, extraId string) error {
 	if err := s.reservationRepo.DeleteExtra(extraId); err != nil {
 		return err
@@ -50,10 +54,12 @@ func (s *reservationService) DeleteExtra(reservationId, extraId string) error {
 	return nil
 }
 
+// GetGuests returns all guest rows attached to the reservation identified by reservationId.
 func (s *reservationService) GetGuests(reservationId string) ([]ReservationGuest, error) {
 	return s.reservationRepo.GetGuestsByReservationId(reservationId)
 }
 
+// AddGuest creates and persists a guest row linked to reservationId and optional roomRowId.
 func (s *reservationService) AddGuest(reservationId string, req *dto.ReservationGuestInput, roomRowId *string) (*ReservationGuest, error) {
 	g := buildReservationGuestRow(reservationId, roomRowId, *req)
 	if err := s.reservationRepo.CreateReservationGuest(&g); err != nil {
@@ -62,14 +68,18 @@ func (s *reservationService) AddGuest(reservationId string, req *dto.Reservation
 	return &g, nil
 }
 
+// DeleteGuest removes the reservation guest row identified by guestRowId.
 func (s *reservationService) DeleteGuest(guestRowId string) error {
 	return s.reservationRepo.DeleteReservationGuest(guestRowId)
 }
 
+// GetPayments returns all payment records for the reservation identified by reservationId.
 func (s *reservationService) GetPayments(reservationId string) ([]ReservationPayment, error) {
 	return s.reservationRepo.GetPaymentsByReservationId(reservationId)
 }
 
+// AddPayment validates that req.Amount > 0, records a new payment for reservationId, recalculates the reservation summary,
+// and notifies finance when a notifier is configured.
 func (s *reservationService) AddPayment(reservationId string, req *dto.CreateReservationPaymentRequest, userId string) (*ReservationPayment, error) {
 	if req.Amount <= 0 {
 		return nil, errors.New("payment amount must be greater than 0")
@@ -115,6 +125,7 @@ func (s *reservationService) AddPayment(reservationId string, req *dto.CreateRes
 	return p, nil
 }
 
+// DeletePayment looks up and deletes the payment identified by paymentId, then recalculates its reservation summary.
 func (s *reservationService) DeletePayment(paymentId string) error {
 	p, err := s.reservationRepo.GetPaymentById(paymentId)
 	if err != nil {
@@ -127,10 +138,12 @@ func (s *reservationService) DeletePayment(paymentId string) error {
 	return s.recalculateSummary(resId)
 }
 
+// GetLogs returns all activity log entries for the reservation identified by reservationId.
 func (s *reservationService) GetLogs(reservationId string) ([]ReservationLog, error) {
 	return s.reservationRepo.GetLogsByReservationId(reservationId)
 }
 
+// CreateLog creates and persists a new ReservationLog entry from req.
 func (s *reservationService) CreateLog(req *dto.CreateReservationLogRequest) (*ReservationLog, error) {
 	logEntry := &ReservationLog{
 		Id:            uuid.New().String(),
@@ -148,14 +161,17 @@ func (s *reservationService) CreateLog(req *dto.CreateReservationLogRequest) (*R
 	return logEntry, nil
 }
 
+// DeleteLog deletes the reservation log entry identified by id.
 func (s *reservationService) DeleteLog(id string) error {
 	return s.reservationRepo.DeleteLog(id)
 }
 
+// GetItems returns all per-night reservation items for the reservation identified by reservationId.
 func (s *reservationService) GetItems(reservationId string) ([]ReservationItem, error) {
 	return s.reservationRepo.GetItemsByReservationId(reservationId)
 }
 
+// CreateItem parses req.StayDate (YYYY-MM-DD or DD-MM-YYYY) and persists a new ReservationItem.
 func (s *reservationService) CreateItem(req *dto.CreateReservationItemRequest) (*ReservationItem, error) {
 	stayDate, err := time.Parse("2006-01-02", req.StayDate)
 	if err != nil {
@@ -179,14 +195,18 @@ func (s *reservationService) CreateItem(req *dto.CreateReservationItemRequest) (
 	return item, nil
 }
 
+// DeleteItem deletes the reservation item identified by id.
 func (s *reservationService) DeleteItem(id string) error {
 	return s.reservationRepo.DeleteItem(id)
 }
 
+// ListInclusions returns inclusion catalog items, optionally restricted to active entries only.
 func (s *reservationService) ListInclusions(activeOnly bool) ([]Inclusion, error) {
 	return s.reservationRepo.ListInclusions(activeOnly)
 }
 
+// CreateInclusion validates that req.Name is non-empty, applies defaults for category, unit, and active status,
+// and persists a new Inclusion catalog item.
 func (s *reservationService) CreateInclusion(req *dto.CreateInclusionRequest) (*Inclusion, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -222,6 +242,7 @@ func (s *reservationService) CreateInclusion(req *dto.CreateInclusionRequest) (*
 	return inc, nil
 }
 
+// UpdateInclusion loads the inclusion identified by id, applies any provided fields from req, and saves the changes.
 func (s *reservationService) UpdateInclusion(id string, req *dto.UpdateInclusionRequest) (*Inclusion, error) {
 	inc, err := s.reservationRepo.GetInclusionById(id)
 	if err != nil {
@@ -255,6 +276,7 @@ func (s *reservationService) UpdateInclusion(id string, req *dto.UpdateInclusion
 	return inc, nil
 }
 
+// DeleteInclusion deletes the inclusion catalog item identified by id.
 func (s *reservationService) DeleteInclusion(id string) error {
 	return s.reservationRepo.DeleteInclusion(id)
 }

@@ -48,10 +48,13 @@ type roomRepo struct {
 	db *gorm.DB
 }
 
+// NewRoomRepository returns a GORM-backed RoomRepositoryInterface using db.
 func NewRoomRepository(db *gorm.DB) RoomRepositoryInterface {
 	return &roomRepo{db: db}
 }
 
+// basePreloads attaches standard room associations (Category, Type, RoomRate,
+// Facilities with nested Facility, and ordered Photos) to query q.
 func (r *roomRepo) basePreloads(q *gorm.DB) *gorm.DB {
 	return q.Preload("Category").
 		Preload("Type").
@@ -63,6 +66,7 @@ func (r *roomRepo) basePreloads(q *gorm.DB) *gorm.DB {
 		})
 }
 
+// GetAll returns all rooms with their standard associations preloaded.
 func (r *roomRepo) GetAll() ([]Room, error) {
 	var rooms []Room
 	err := r.basePreloads(r.db).Find(&rooms).Error
@@ -72,6 +76,7 @@ func (r *roomRepo) GetAll() ([]Room, error) {
 	return rooms, nil
 }
 
+// GetById fetches a single room by ID with standard associations preloaded.
 func (r *roomRepo) GetById(id string) (*Room, error) {
 	var room Room
 	err := r.basePreloads(r.db).Where("id = ?", id).First(&room).Error
@@ -81,10 +86,13 @@ func (r *roomRepo) GetById(id string) (*Room, error) {
 	return &room, nil
 }
 
+// Create inserts a new room row while omitting association fields.
 func (r *roomRepo) Create(room *Room) error {
 	return r.db.Omit("Category", "Type", "RoomRate", "Facilities", "Photos").Create(room).Error
 }
 
+// Update updates all scalar columns of the room matching id, excluding
+// immutable metadata and association fields.
 func (r *roomRepo) Update(room *Room, id string) error {
 	return r.db.Model(&Room{}).
 		Where("id = ?", id).
@@ -93,10 +101,12 @@ func (r *roomRepo) Update(room *Room, id string) error {
 		Updates(room).Error
 }
 
+// Delete removes the room record matching id.
 func (r *roomRepo) Delete(id string) error {
 	return r.db.Where("id = ?", id).Delete(&Room{}).Error
 }
 
+// GetLastRoom returns the most recently created room, or nil, nil if none exist.
 func (r *roomRepo) GetLastRoom() (*Room, error) {
 	var room Room
 	err := r.db.Order("created_at desc").First(&room).Error
@@ -109,6 +119,8 @@ func (r *roomRepo) GetLastRoom() (*Room, error) {
 	return &room, nil
 }
 
+// FilerByCategory returns rooms matching categoryId with associations preloaded.
+// Returns nil, nil if GORM reports ErrRecordNotFound.
 func (r *roomRepo) FilerByCategory(categoryId string) ([]Room, error) {
 	var rooms []Room
 	err := r.basePreloads(r.db).Where("category_id = ?", categoryId).Find(&rooms).Error
@@ -121,6 +133,8 @@ func (r *roomRepo) FilerByCategory(categoryId string) ([]Room, error) {
 	return rooms, nil
 }
 
+// FilterByType returns rooms matching typeId with associations preloaded.
+// Returns nil, nil if GORM reports ErrRecordNotFound.
 func (r *roomRepo) FilterByType(typeId string) ([]Room, error) {
 	var rooms []Room
 	err := r.basePreloads(r.db).Where("type_id = ?", typeId).Find(&rooms).Error
@@ -133,6 +147,9 @@ func (r *roomRepo) FilterByType(typeId string) ([]Room, error) {
 	return rooms, nil
 }
 
+// Filter retrieves all rooms, computes availability for the given date window
+// (defaulting to now through now+24h) by checking active reservations, and
+// filters in memory by status and availabilityStatus (supporting Indonesian aliases).
 func (r *roomRepo) Filter(status, availabilityStatus string, checkinDate, checkoutDate time.Time) ([]Room, error) {
 	var rooms []Room
 
@@ -214,6 +231,7 @@ func (r *roomRepo) Filter(status, availabilityStatus string, checkinDate, checko
 	return filteredRooms, nil
 }
 
+// GetOfferByCode fetches an offer record by its unique code.
 func (r *roomRepo) GetOfferByCode(code string) (*offer.Offer, error) {
 	var o offer.Offer
 	err := r.db.Where("code = ?", code).First(&o).Error
@@ -223,6 +241,7 @@ func (r *roomRepo) GetOfferByCode(code string) (*offer.Offer, error) {
 	return &o, nil
 }
 
+// CountRoomsWithOfferCode counts rooms using code, optionally excluding excludeRoomId.
 func (r *roomRepo) CountRoomsWithOfferCode(code string, excludeRoomId string) (int64, error) {
 	var count int64
 	query := r.db.Model(&Room{}).Where("offer_code = ?", code)
@@ -236,14 +255,20 @@ func (r *roomRepo) CountRoomsWithOfferCode(code string, excludeRoomId string) (i
 	return count, nil
 }
 
+// DecrementOfferQuota atomically decrements max_quota by 1 for the given offer
+// code when max_quota is non-null and greater than zero.
 func (r *roomRepo) DecrementOfferQuota(code string) error {
 	return r.db.Model(&offer.Offer{}).Where("code = ? AND max_quota IS NOT NULL AND max_quota > 0", code).UpdateColumn("max_quota", gorm.Expr("max_quota - ?", 1)).Error
 }
 
+// IncrementOfferQuota atomically increments max_quota by 1 for the given offer
+// code when max_quota is non-null.
 func (r *roomRepo) IncrementOfferQuota(code string) error {
 	return r.db.Model(&offer.Offer{}).Where("code = ? AND max_quota IS NOT NULL", code).UpdateColumn("max_quota", gorm.Expr("max_quota + ?", 1)).Error
 }
 
+// UpdateStatus updates the room's physical status and sets is_active to true
+// unless status is RoomStatusInactive.
 func (r *roomRepo) UpdateStatus(id string, status RoomStatus) error {
 	log.Printf("[DEBUG][ROOM-REPO] Memulai update status fisik kamar ID: %s menjadi '%s'", id, status)
 
@@ -264,6 +289,7 @@ func (r *roomRepo) UpdateStatus(id string, status RoomStatus) error {
 // Master data lookups, Facilities & Photos
 // ---------------------------------------------------------------------------
 
+// GetRoomRateById fetches a RoomRate master record by ID.
 func (r *roomRepo) GetRoomRateById(id string) (*rate.RoomRate, error) {
 	var rr rate.RoomRate
 	if err := r.db.Where("id = ?", id).First(&rr).Error; err != nil {
@@ -272,6 +298,7 @@ func (r *roomRepo) GetRoomRateById(id string) (*rate.RoomRate, error) {
 	return &rr, nil
 }
 
+// GetCategoryById fetches a Category master record by ID.
 func (r *roomRepo) GetCategoryById(id string) (*category.Category, error) {
 	var cat category.Category
 	if err := r.db.Where("id = ?", id).First(&cat).Error; err != nil {
@@ -280,6 +307,7 @@ func (r *roomRepo) GetCategoryById(id string) (*category.Category, error) {
 	return &cat, nil
 }
 
+// GetTypeById fetches a Types master record by ID.
 func (r *roomRepo) GetTypeById(id string) (*types.Types, error) {
 	var tp types.Types
 	if err := r.db.Where("id = ?", id).First(&tp).Error; err != nil {
@@ -288,12 +316,15 @@ func (r *roomRepo) GetTypeById(id string) (*types.Types, error) {
 	return &tp, nil
 }
 
+// GetFacilities returns all RoomFacility links for roomId with Facility preloaded.
 func (r *roomRepo) GetFacilities(roomId string) ([]RoomFacility, error) {
 	var list []RoomFacility
 	err := r.db.Preload("Facility").Where("room_id = ?", roomId).Find(&list).Error
 	return list, err
 }
 
+// SyncFacilities replaces all facility links for roomId inside a transaction,
+// skipping empty or duplicate IDs.
 func (r *roomRepo) SyncFacilities(roomId string, facilityIds []string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("room_id = ?", roomId).Delete(&RoomFacility{}).Error; err != nil {
@@ -319,12 +350,15 @@ func (r *roomRepo) SyncFacilities(roomId string, facilityIds []string) error {
 	})
 }
 
+// GetPhotos returns all photos for roomId ordered by sort_order and created_at.
 func (r *roomRepo) GetPhotos(roomId string) ([]RoomPhoto, error) {
 	var photos []RoomPhoto
 	err := r.db.Where("room_id = ?", roomId).Order("sort_order asc, created_at asc").Find(&photos).Error
 	return photos, err
 }
 
+// AddPhotos inserts photos for roomId inside a transaction and updates Room.image
+// when any inserted photo is marked primary. Returns nil immediately if empty.
 func (r *roomRepo) AddPhotos(roomId string, photos []RoomPhoto) error {
 	if len(photos) == 0 {
 		return nil
@@ -345,6 +379,8 @@ func (r *roomRepo) AddPhotos(roomId string, photos []RoomPhoto) error {
 	})
 }
 
+// DeletePhoto deletes photoId belonging to roomId in a transaction. If the
+// deleted photo was primary, it promotes the next ordered photo or clears Room.image.
 func (r *roomRepo) DeletePhoto(roomId, photoId string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var target RoomPhoto
@@ -367,6 +403,8 @@ func (r *roomRepo) DeletePhoto(roomId, photoId string) error {
 	})
 }
 
+// SetPrimaryPhoto clears existing primary flags for roomId, marks photoId as
+// primary, and updates Room.image within a single transaction.
 func (r *roomRepo) SetPrimaryPhoto(roomId, photoId string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var target RoomPhoto

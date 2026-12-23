@@ -10,10 +10,12 @@ type serviceRequestHandler struct {
 	service ServiceRequestServiceInterface
 }
 
+// NewServiceRequestHandler creates a new service request handler backed by the given service.
 func NewServiceRequestHandler(service ServiceRequestServiceInterface) *serviceRequestHandler {
 	return &serviceRequestHandler{service: service}
 }
 
+// Create handles POST requests to submit a new guest room service request.
 func (h *serviceRequestHandler) Create(c *gin.Context) {
 	var dto CreateServiceRequestDto
 	if err := c.ShouldBindJSON(&dto); err != nil {
@@ -35,6 +37,7 @@ func (h *serviceRequestHandler) Create(c *gin.Context) {
 	})
 }
 
+// GetAll handles GET requests to list service requests, optionally filtered by the status query parameter.
 func (h *serviceRequestHandler) GetAll(c *gin.Context) {
 	status := c.Query("status")
 	items, err := h.service.GetAll(status)
@@ -46,6 +49,7 @@ func (h *serviceRequestHandler) GetAll(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
 }
 
+// GetById handles GET requests to retrieve a single service request by its id path parameter.
 func (h *serviceRequestHandler) GetById(c *gin.Context) {
 	id := c.Param("id")
 	item, err := h.service.GetById(id)
@@ -57,6 +61,7 @@ func (h *serviceRequestHandler) GetById(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": item})
 }
 
+// AssignToHousekeeping handles POST/PUT requests to forward a service request to the housekeeping team.
 func (h *serviceRequestHandler) AssignToHousekeeping(c *gin.Context) {
 	id := c.Param("id")
 	var dto AssignTaskDto
@@ -76,6 +81,7 @@ func (h *serviceRequestHandler) AssignToHousekeeping(c *gin.Context) {
 	})
 }
 
+// CompleteRequest handles POST/PUT requests to mark a service request completed with optional damage charges.
 func (h *serviceRequestHandler) CompleteRequest(c *gin.Context) {
 	id := c.Param("id")
 	var dto CompleteTaskDto
@@ -93,6 +99,7 @@ func (h *serviceRequestHandler) CompleteRequest(c *gin.Context) {
 	})
 }
 
+// CancelRequest handles POST/DELETE requests to cancel a service request by its id path parameter.
 func (h *serviceRequestHandler) CancelRequest(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.service.CancelRequest(id); err != nil {

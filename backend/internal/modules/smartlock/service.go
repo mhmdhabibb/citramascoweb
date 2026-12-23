@@ -23,18 +23,22 @@ type smartLockService struct {
 	repo SmartLockRepository
 }
 
+// NewSmartLockService creates a new SmartLockService backed by the given SmartLockRepository.
 func NewSmartLockService(repo SmartLockRepository) SmartLockService {
 	return &smartLockService{repo: repo}
 }
 
+// GetCredentialsByUnit retrieves all access credentials associated with unitId.
 func (s *smartLockService) GetCredentialsByUnit(unitId string) ([]RoomAccessCredential, error) {
 	return s.repo.FindCredentialsByUnit(unitId)
 }
 
+// GetCredentialsByReservation retrieves all access credentials associated with resId.
 func (s *smartLockService) GetCredentialsByReservation(resId string) ([]RoomAccessCredential, error) {
 	return s.repo.FindCredentialsByReservation(resId)
 }
 
+// GenerateCredential creates an active synced access credential, generating a random 6-digit PIN if req.CredentialValue is empty.
 func (s *smartLockService) GenerateCredential(req *CreateCredentialRequest) (*RoomAccessCredential, error) {
 	val := req.CredentialValue
 	if val == "" {
@@ -64,6 +68,7 @@ func (s *smartLockService) GenerateCredential(req *CreateCredentialRequest) (*Ro
 	return cred, nil
 }
 
+// RevokeCredential looks up an access credential by id and updates its status to "revoked".
 func (s *smartLockService) RevokeCredential(id string) error {
 	cred, err := s.repo.FindCredentialById(id)
 	if err != nil {
@@ -74,6 +79,7 @@ func (s *smartLockService) RevokeCredential(id string) error {
 	return s.repo.UpdateCredential(cred)
 }
 
+// GetAccessLogs normalizes pagination defaults and returns access logs with total count for the optional unitId.
 func (s *smartLockService) GetAccessLogs(unitId string, page, limit int) ([]RoomAccessLog, int64, error) {
 	if page <= 0 {
 		page = 1
@@ -85,6 +91,7 @@ func (s *smartLockService) GetAccessLogs(unitId string, page, limit int) ([]Room
 	return s.repo.FindLogs(unitId, limit, offset)
 }
 
+// RecordLog assigns a UUID and timestamps and persists a new RoomAccessLog entry.
 func (s *smartLockService) RecordLog(req *RecordAccessLogRequest) (*RoomAccessLog, error) {
 	log := &RoomAccessLog{
 		Id:             uuid.New().String(),

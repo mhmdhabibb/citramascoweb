@@ -17,10 +17,12 @@ type channelRepo struct {
 	db *gorm.DB
 }
 
+// NewChannelRepository creates a new ChannelRepository backed by the given GORM database.
 func NewChannelRepository(db *gorm.DB) ChannelRepository {
 	return &channelRepo{db: db}
 }
 
+// FindAll returns all channels from the database.
 func (r *channelRepo) FindAll() ([]Channel, error) {
 	var channels []Channel
 
@@ -32,6 +34,7 @@ func (r *channelRepo) FindAll() ([]Channel, error) {
 	return channels, nil
 }
 
+// Find returns up to 10 channels for the given 1-based page along with the total record count.
 func (r *channelRepo) Find(page int) ([]Channel, int, error) {
 	var channels []Channel
 	limit := 10
@@ -52,6 +55,7 @@ func (r *channelRepo) Find(page int) ([]Channel, int, error) {
 	return channels, int(total), nil
 }
 
+// FindById returns the channel matching id, or (nil, nil) if no record exists.
 func (r *channelRepo) FindById(id string) (*Channel, error) {
 	var channel Channel
 
@@ -66,6 +70,7 @@ func (r *channelRepo) FindById(id string) (*Channel, error) {
 	return &channel, nil
 }
 
+// Create inserts a new Channel record into the database.
 func (r *channelRepo) Create(channel *Channel) error {
 	err := r.db.Create(&channel).Error
 
@@ -76,6 +81,7 @@ func (r *channelRepo) Create(channel *Channel) error {
 	return nil
 }
 
+// FindByName returns the channel matching name, or (nil, nil) if no record exists.
 func (r *channelRepo) FindByName(name string) (*Channel, error) {
 	var channel Channel
 
@@ -90,6 +96,7 @@ func (r *channelRepo) FindByName(name string) (*Channel, error) {
 	return &channel, nil
 }
 
+// Update applies non-zero fields of channel to the record matching id.
 func (r *channelRepo) Update(channel *Channel, id string) error {
 	err := r.db.Model(&Channel{}).Where("id = ?", id).Updates(channel).Error
 
@@ -100,6 +107,7 @@ func (r *channelRepo) Update(channel *Channel, id string) error {
 	return nil
 }
 
+// Delete deletes the channel record matching id.
 func (r *channelRepo) Delete(id string) error {
 	err := r.db.Delete(&Channel{}, "id = ?", id).Error
 	if err != nil {
@@ -108,6 +116,8 @@ func (r *channelRepo) Delete(id string) error {
 	return nil
 }
 
+// GetLastChannel returns the most recently created channel ordered by created_at desc,
+// or (nil, nil) if no record exists.
 func (r *channelRepo) GetLastChannel() (*Channel, error) {
 	var channel Channel
 	err := r.db.Order("created_at desc").First(&channel).Error

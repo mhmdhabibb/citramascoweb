@@ -12,10 +12,13 @@ type roomUnitHandler struct {
 	service RoomUnitServiceInterface
 }
 
+// NewRoomUnitHandler creates a roomUnitHandler backed by service.
 func NewRoomUnitHandler(service RoomUnitServiceInterface) *roomUnitHandler {
 	return &roomUnitHandler{service: service}
 }
 
+// GetAll handles GET requests to list room units filtered by optional room_id,
+// floor_id, check_in_date, and check_out_date query parameters.
 func (h *roomUnitHandler) GetAll(c *gin.Context) {
 	roomId := c.Query("room_id")
 	floorId := c.Query("floor_id")
@@ -42,6 +45,8 @@ func (h *roomUnitHandler) GetAll(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": units})
 }
 
+// GetById handles GET requests to fetch a room unit by its ":id" path parameter.
+// Returns HTTP 200 with the unit or HTTP 404 if not found.
 func (h *roomUnitHandler) GetById(c *gin.Context) {
 	id := c.Param("id")
 	unit, err := h.service.GetById(id)
@@ -52,6 +57,8 @@ func (h *roomUnitHandler) GetById(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": unit})
 }
 
+// GetNextAvailable handles GET requests to retrieve the next available room unit
+// for the room type specified by the ":roomId" path parameter.
 func (h *roomUnitHandler) GetNextAvailable(c *gin.Context) {
 	roomId := c.Param("roomId")
 	unit, err := h.service.GetNextAvailableUnit(roomId)
@@ -62,6 +69,8 @@ func (h *roomUnitHandler) GetNextAvailable(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": unit})
 }
 
+// Create handles POST requests to create a room unit from JSON dto.CreateRoomUnitRequest.
+// Returns HTTP 201 on success or HTTP 400 on binding or service error.
 func (h *roomUnitHandler) Create(c *gin.Context) {
 	var req dto.CreateRoomUnitRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -76,6 +85,8 @@ func (h *roomUnitHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Room unit added successfully"})
 }
 
+// Update handles PUT/PATCH requests to update the room unit identified by ":id".
+// Returns HTTP 200 on success or HTTP 400 on binding or service error.
 func (h *roomUnitHandler) Update(c *gin.Context) {
 	id := c.Param("id")
 	var req dto.UpdateRoomUnitRequest
@@ -91,6 +102,8 @@ func (h *roomUnitHandler) Update(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Room unit updated successfully"})
 }
 
+// UpdateStatus handles PATCH requests to update the operational status of the
+// room unit identified by ":id" from JSON dto.UpdateRoomUnitStatusRequest.
 func (h *roomUnitHandler) UpdateStatus(c *gin.Context) {
 	id := c.Param("id")
 	var req dto.UpdateRoomUnitStatusRequest
@@ -106,6 +119,8 @@ func (h *roomUnitHandler) UpdateStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Room status changed successfully"})
 }
 
+// Delete handles DELETE requests to remove the room unit identified by ":id".
+// Returns HTTP 200 on success or HTTP 400 on service error.
 func (h *roomUnitHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.service.Delete(id); err != nil {
@@ -119,6 +134,8 @@ func (h *roomUnitHandler) Delete(c *gin.Context) {
 // RoomStatus Handlers
 // ---------------------------------------------------------------------------
 
+// GetAllStatuses handles GET requests to retrieve all room status master records.
+// Returns HTTP 200 with the list or HTTP 500 on service error.
 func (h *roomUnitHandler) GetAllStatuses(c *gin.Context) {
 	statuses, err := h.service.GetAllStatuses()
 	if err != nil {
@@ -128,6 +145,8 @@ func (h *roomUnitHandler) GetAllStatuses(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": statuses})
 }
 
+// GetStatusById handles GET requests to fetch a room status master record by ":id".
+// Returns HTTP 200 with the status or HTTP 404 if not found.
 func (h *roomUnitHandler) GetStatusById(c *gin.Context) {
 	id := c.Param("id")
 	status, err := h.service.GetStatusById(id)
@@ -138,6 +157,8 @@ func (h *roomUnitHandler) GetStatusById(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": status})
 }
 
+// CreateStatus handles POST requests to create a room status master record.
+// Returns HTTP 201 on success or HTTP 400 on binding or service error.
 func (h *roomUnitHandler) CreateStatus(c *gin.Context) {
 	var req dto.CreateRoomStatusRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -152,6 +173,8 @@ func (h *roomUnitHandler) CreateStatus(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Room status created successfully"})
 }
 
+// UpdateStatusModel handles PUT/PATCH requests to update the room status master
+// record identified by ":id". Returns HTTP 200 on success or HTTP 400 on error.
 func (h *roomUnitHandler) UpdateStatusModel(c *gin.Context) {
 	id := c.Param("id")
 	var req dto.UpdateRoomStatusRequest
@@ -167,6 +190,8 @@ func (h *roomUnitHandler) UpdateStatusModel(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Room status updated successfully"})
 }
 
+// DeleteStatus handles DELETE requests to remove the room status master record ":id".
+// Returns HTTP 200 on success or HTTP 400 on service error.
 func (h *roomUnitHandler) DeleteStatus(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.service.DeleteStatus(id); err != nil {

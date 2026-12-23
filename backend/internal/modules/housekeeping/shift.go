@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+// wibLocation returns the Asia/Jakarta timezone location, falling back to a fixed UTC+7 zone.
 func wibLocation() *time.Location {
 	loc, err := time.LoadLocation("Asia/Jakarta")
 	if err != nil {
@@ -94,6 +95,7 @@ type hrisRosterResponse struct {
 	} `json:"data"`
 }
 
+// isHousekeepingRosterEntry reports whether an HRIS shift roster entry belongs to housekeeping or has no department/position metadata.
 func isHousekeepingRosterEntry(item hrisShiftRoster) bool {
 	if item.Employee == nil {
 		return true

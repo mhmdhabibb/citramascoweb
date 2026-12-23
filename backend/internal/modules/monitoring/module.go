@@ -12,6 +12,7 @@ type Module struct {
 	collector *MetricsCollector
 }
 
+// InitModule initializes the monitoring module with the singleton collector and handler backed by db.
 func InitModule(db *gorm.DB) *Module {
 	collector := GetCollector()
 	handler := NewMonitoringHandler(db)

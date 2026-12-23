@@ -106,6 +106,8 @@ var categoryDefinitions = []struct {
 	{Key: "system", DisplayName: "Core System & Health Checks"},
 }
 
+// GetCollector returns the singleton MetricsCollector instance, initializing
+// all predefined service categories on first access.
 func GetCollector() *MetricsCollector {
 	onceCollector.Do(func() {
 		catMap := make(map[string]*CategoryStats)
@@ -124,6 +126,8 @@ func GetCollector() *MetricsCollector {
 	return defaultCollector
 }
 
+// CategorizePath maps a request URL path to its monitoring category key.
+// It strips an optional "/api" prefix and falls back to "system" for unrecognized paths.
 func CategorizePath(path string) string {
 	p := strings.ToLower(path)
 	// Remove /api prefix for matching
@@ -165,6 +169,8 @@ func CategorizePath(path string) string {
 	}
 }
 
+// Record updates global and per-category request counts, latency bounds, error rates,
+// and derived health status for a single completed HTTP request.
 func (c *MetricsCollector) Record(path string, method string, statusCode int, duration time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -234,6 +240,8 @@ func (c *MetricsCollector) Record(path string, method string, statusCode int, du
 	cat.LastRequestAt = &now
 }
 
+// GetReport snapshots the collector's overall and per-category statistics along with
+// Go runtime metrics and a database health ping using db (when non-nil).
 func (c *MetricsCollector) GetReport(db *gorm.DB) *MonitoringReport {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -339,6 +347,8 @@ func (c *MetricsCollector) GetReport(db *gorm.DB) *MonitoringReport {
 }
 
 // ToPrometheusFormat produces standardized Prometheus / OpenMetrics plain text
+// ToPrometheusFormat renders the current MonitoringReport as Prometheus/OpenMetrics plain text.
+// It takes db to include live database health and connection pool metrics.
 func (c *MetricsCollector) ToPrometheusFormat(db *gorm.DB) string {
 	report := c.GetReport(db)
 	var sb strings.Builder

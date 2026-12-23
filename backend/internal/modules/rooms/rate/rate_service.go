@@ -22,10 +22,12 @@ type RateServiceInterface interface {
 	Delete(id string) error
 }
 
+// NewRateService creates a RateServiceInterface backed by roomRateRepo.
 func NewRateService(roomRateRepo RateRepositoryInterface) RateServiceInterface {
 	return &rateService{roomRateRepository: roomRateRepo}
 }
 
+// FindAll returns all room rates from the repository.
 func (s *rateService) FindAll() ([]RoomRate, error) {
 	roomrates, err := s.roomRateRepository.GetAll()
 	if err != nil {
@@ -35,6 +37,8 @@ func (s *rateService) FindAll() ([]RoomRate, error) {
 	return roomrates, nil
 }
 
+// Create validates that base, weekend, and prediction rates are non-negative
+// and min <= max, constructs a RoomRate with a new UUID, and persists it.
 func (s *rateService) Create(req *dto.CreateRoomRateRequest) error {
 	if req.BaseRate < 0 || req.WeekendRate < 0 {
 		return errors.New("base and weekend rates must not be negative")
@@ -75,6 +79,7 @@ func (s *rateService) Create(req *dto.CreateRoomRateRequest) error {
 
 }
 
+// GetById returns a single room rate matching id.
 func (s *rateService) GetById(id string) (*RoomRate, error) {
 	roomrates, err := s.roomRateRepository.GetById(id)
 	if err != nil {
@@ -84,6 +89,8 @@ func (s *rateService) GetById(id string) (*RoomRate, error) {
 	return roomrates, nil
 }
 
+// Update loads the room rate by id, applies updates from req, validates
+// rate bounds (non-negative and min <= max), and saves the updated record.
 func (s *rateService) Update(id string, req *dto.UpdateRoomRateRequest) error {
 	rates, err := s.roomRateRepository.GetById(id)
 	if err != nil {
@@ -129,10 +136,12 @@ func (s *rateService) Update(id string, req *dto.UpdateRoomRateRequest) error {
 	return nil
 }
 
+// GetByStatus returns all room rates whose is_active flag matches status.
 func (s *rateService) GetByStatus(status bool) ([]RoomRate, error) {
 	return s.roomRateRepository.GetByStatus(status)
 }
 
+// UpdateStatus loads the room rate by id, sets IsActive and UpdatedAt, and persists it.
 func (s *rateService) UpdateStatus(id string, isActive bool) error {
 	rates, err := s.roomRateRepository.GetById(id)
 	if err != nil {
@@ -143,6 +152,7 @@ func (s *rateService) UpdateStatus(id string, isActive bool) error {
 	return s.roomRateRepository.Update(rates, id)
 }
 
+// Delete verifies the room rate matching id exists before deleting it.
 func (s *rateService) Delete(id string) error {
 	if _, err := s.roomRateRepository.GetById(id); err != nil {
 		return err

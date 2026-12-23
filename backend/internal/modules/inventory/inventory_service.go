@@ -11,14 +11,18 @@ type inventoryService struct {
 	repo InventoryRepositoryInterface
 }
 
+// NewInventoryService constructs an inventoryService backed by the given repository.
 func NewInventoryService(repo InventoryRepositoryInterface) *inventoryService {
 	return &inventoryService{repo: repo}
 }
 
+// ListItems returns all inventory items from the repository.
 func (s *inventoryService) ListItems() ([]InventoryItem, error) {
 	return s.repo.GetItems()
 }
 
+// CreateItem persists a new active inventory item and, when CurrentStock > 0, records
+// an opening stock-in transaction with reference "OPENING".
 func (s *inventoryService) CreateItem(req *dto.CreateItemRequest) (*InventoryItem, error) {
 	now := time.Now()
 	item := &InventoryItem{
@@ -55,6 +59,7 @@ func (s *inventoryService) CreateItem(req *dto.CreateItemRequest) (*InventoryIte
 	return item, nil
 }
 
+// UpdateItem fetches the existing item by id and applies non-empty/non-zero fields from req.
 func (s *inventoryService) UpdateItem(req *dto.UpdateItemRequest, id string) error {
 	item, err := s.repo.GetItemById(id)
 	if err != nil {
@@ -79,6 +84,7 @@ func (s *inventoryService) UpdateItem(req *dto.UpdateItemRequest, id string) err
 	return s.repo.UpdateItem(item, id)
 }
 
+// DeleteItem deletes the inventory item matching id via the repository.
 func (s *inventoryService) DeleteItem(id string) error {
 	return s.repo.DeleteItem(id)
 }

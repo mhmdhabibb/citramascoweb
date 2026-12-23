@@ -11,11 +11,13 @@ type SLAHandler struct {
 	service SLAService
 }
 
+// NewSLAHandler creates a new SLAHandler backed by the given SLAService.
 func NewSLAHandler(service SLAService) *SLAHandler {
 	return &SLAHandler{service: service}
 }
 
 // Policies
+// GetPolicies handles GET requests to list all SLA policies.
 func (h *SLAHandler) GetPolicies(c *gin.Context) {
 	data, err := h.service.GetPolicies()
 	if err != nil {
@@ -25,6 +27,7 @@ func (h *SLAHandler) GetPolicies(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
+// CreatePolicy handles POST requests to bind and create a new SLA policy.
 func (h *SLAHandler) CreatePolicy(c *gin.Context) {
 	var req CreateSLAPolicyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -39,6 +42,7 @@ func (h *SLAHandler) CreatePolicy(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "SLA Policy created", "data": data})
 }
 
+// UpdatePolicy handles PUT/PATCH requests to update an existing SLA policy by id.
 func (h *SLAHandler) UpdatePolicy(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateSLAPolicyRequest
@@ -54,6 +58,7 @@ func (h *SLAHandler) UpdatePolicy(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "SLA Policy updated", "data": data})
 }
 
+// DeletePolicy handles DELETE requests to remove an SLA policy by id.
 func (h *SLAHandler) DeletePolicy(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.service.DeletePolicy(id); err != nil {
@@ -64,6 +69,7 @@ func (h *SLAHandler) DeletePolicy(c *gin.Context) {
 }
 
 // Tasks
+// GetTasks handles GET requests to list operational tasks with optional status, task_type, assigned_to, page, and limit filters.
 func (h *SLAHandler) GetTasks(c *gin.Context) {
 	status := c.Query("status")
 	taskType := c.Query("task_type")
@@ -87,6 +93,7 @@ func (h *SLAHandler) GetTasks(c *gin.Context) {
 	})
 }
 
+// GetTaskById handles GET requests to retrieve a single operational task by id.
 func (h *SLAHandler) GetTaskById(c *gin.Context) {
 	id := c.Param("id")
 	data, err := h.service.GetTaskById(id)
@@ -97,6 +104,7 @@ func (h *SLAHandler) GetTaskById(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
+// CreateTask handles POST requests to create a new operational task reported by the authenticated user.
 func (h *SLAHandler) CreateTask(c *gin.Context) {
 	userId := c.GetString("user_id")
 	var req CreateOperationalTaskRequest
@@ -112,6 +120,7 @@ func (h *SLAHandler) CreateTask(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Task created", "data": data})
 }
 
+// AssignTask handles POST/PUT requests to assign an operational task to a staff member.
 func (h *SLAHandler) AssignTask(c *gin.Context) {
 	id := c.Param("id")
 	var req AssignTaskRequest
@@ -127,6 +136,7 @@ func (h *SLAHandler) AssignTask(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Task assigned", "data": data})
 }
 
+// UpdateTaskStatus handles PUT/PATCH requests to transition an operational task status and evaluate SLA breaches.
 func (h *SLAHandler) UpdateTaskStatus(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateTaskStatusRequest
@@ -142,6 +152,7 @@ func (h *SLAHandler) UpdateTaskStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Task status updated", "data": data})
 }
 
+// GetPerformance handles GET requests to retrieve daily staff SLA performance snapshots for an optional date range.
 func (h *SLAHandler) GetPerformance(c *gin.Context) {
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")

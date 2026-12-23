@@ -9,11 +9,14 @@ import (
 	"time"
 )
 
+// CheckIn performs a basic check-in for the reservation identified by id without additional registration form fields.
 func (s *reservationService) CheckIn(id string, userId string) error {
 	_, err := s.CheckInWithForm(id, userId, nil)
 	return err
 }
 
+// applyCheckInFormFields copies non-empty guest registration fields, room unit assignment, payment updates,
+// preferences, consents, and signature metadata from req onto reservation.
 func (s *reservationService) applyCheckInFormFields(reservation *Reservation, id, userId string, req *dto.CheckInRequest) error {
 	if req.Title != "" {
 		reservation.Title = req.Title
@@ -145,6 +148,7 @@ func (s *reservationService) applyCheckInFormFields(reservation *Reservation, id
 	return nil
 }
 
+// syncGuestProfileFromCheckIn persists updated guest identity and contact details from the reservation back to the guest profile.
 func (s *reservationService) syncGuestProfileFromCheckIn(reservation *Reservation) {
 	if reservation.GuestId == nil || *reservation.GuestId == "" {
 		return
@@ -199,6 +203,8 @@ func (s *reservationService) syncGuestProfileFromCheckIn(reservation *Reservatio
 	_ = s.reservationRepo.UpdateGuestProfile(g)
 }
 
+// CheckInWithForm validates reservation status and target room unit readiness, optionally applies check-in form fields
+// and syncs the guest profile, transitions the reservation to checked-in, and generates smartlock access credentials.
 func (s *reservationService) CheckInWithForm(id string, userId string, req *dto.CheckInRequest) (*Reservation, error) {
 	reservation, err := s.reservationRepo.GetById(id)
 	if err != nil {
@@ -256,10 +262,13 @@ func (s *reservationService) CheckInWithForm(id string, userId string, req *dto.
 	return checkedIn, err
 }
 
+// CheckOut checks out the reservation identified by id without extra request details.
 func (s *reservationService) CheckOut(id string, userId string) error {
 	return s.CheckOutWithDetails(id, userId, nil)
 }
 
+// CheckOutWithDetails validates that the reservation is checked-in, records the staff member who checked out the guest,
+// marks the reservation checked-out and room unit dirty, revokes smartlock credentials, and notifies housekeeping.
 func (s *reservationService) CheckOutWithDetails(id string, userId string, req *dto.CheckOutRequest) error {
 	reservation, err := s.reservationRepo.GetById(id)
 	if err != nil {
@@ -303,6 +312,7 @@ func (s *reservationService) CheckOutWithDetails(id string, userId string, req *
 	return nil
 }
 
+// GetCheckInForm retrieves the reservation identified by id and formats its guest registration form data.
 func (s *reservationService) GetCheckInForm(id string) (*dto.CheckInRegistrationForm, error) {
 	res, err := s.reservationRepo.GetById(id)
 	if err != nil {
@@ -311,6 +321,8 @@ func (s *reservationService) GetCheckInForm(id string) (*dto.CheckInRegistration
 	return buildCheckInForm(res), nil
 }
 
+// buildCheckInForm constructs a CheckInRegistrationForm DTO from a Reservation, falling back to linked guest,
+// room, channel, and payment records when direct fields are empty.
 func buildCheckInForm(res *Reservation) *dto.CheckInRegistrationForm {
 	title := res.Title
 	if title == "" && res.Guest != nil {
