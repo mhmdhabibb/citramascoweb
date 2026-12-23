@@ -399,3 +399,153 @@ func TestServiceSubresourcesPricingAndCheckIn(t *testing.T) {
 	}
 	resRepo.deleteInclusionErr = errors.New("unused")
 }
+
+func TestPerNightPromoPricing(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	roomId := "room-conn"
+	room := &rooms.Room{
+		Id:       roomId,
+		Name:     "Connecting Room",
+		Price:    700000,
+		Capacity: 2,
+		Status:   rooms.RoomStatusActive,
+	}
+	resRepo.availRooms = []rooms.Room{*room}
+
+	start, _ := dto.ParseCustomDate("2026-12-20")
+	end, _ := dto.ParseCustomDate("2026-12-23")
+	promoCode := "CHRISTMAS2026"
+	fixedCode := "FIXED50K"
+	roomRepo := &mockRoomRepo{
+		rooms: map[string]*rooms.Room{roomId: room},
+		offers: map[string]*offer.Offer{
+			promoCode: {
+				Id:            "offer-xmas",
+				Code:          promoCode,
+				Title:         "Christmas 2026 10%",
+				DiscountType:  "percentage",
+				DiscountValue: 10,
+				ValidStart:    start,
+				ValidEnd:      end,
+				IsActive:      true,
+			},
+			fixedCode: {
+				Id:            "offer-fixed",
+				Code:          fixedCode,
+				Title:         "Fixed 50k per night",
+				DiscountType:  "fixed",
+				DiscountValue: 50000,
+				ValidStart:    start,
+				ValidEnd:      end,
+				IsActive:      true,
+			},
+		},
+	}
+
+	svc := NewReservationService(resRepo, roomRepo, nil, nil)
+	includeTax := false
+
+	// 1. Exact scenario: Dec 23 to Dec 26 (3 billed nights: Dec 23, Dec 24, Dec 25)
+	// Only Dec 23 is inside Dec 20..Dec 23 -> 630,000 + 700,000 + 700,000 = 2,030,000
+	quote, err := svc.CalculateQuote(&dto.CalculateQuoteRequest{
+		CheckInDate:  "2026-12-23",
+		CheckOutDate: "2026-12-26",
+		OfferCode:    &promoCode,
+		IncludeTax:   &includeTax,
+		Rooms:        []dto.ReservationRoomInput{{RoomId: roomId, Adults: 2}},
+	})
+	if err != nil {
+		t.Fatalf("CalculateQuote failed: %v", err)
+	}
+	if quote.RoomTotal != 2100000 || quote.DiscountTotal != 70000 || quote.GrandTotal != 2030000 {
+		t.Fatalf("unexpected quote totals: room=%.0f disc=%.0f grand=%.0f", quote.RoomTotal, quote.DiscountTotal, quote.GrandTotal)
+	}
+	nights := quote.Rooms[0].NightlyBreakdown
+	if len(nights) != 3 {
+		t.Fatalf("expected 3 nights, got %d", len(nights))
+	}
+	if nights[0].Date != "2026-12-23" || !nights[0].PromoApplied || nights[0].PromoDiscount != 70000 || nights[0].FinalRate != 630000 {
+		t.Errorf("Dec 23 unexpected: %+v", nights[0])
+	}
+	if nights[1].Date != "2026-12-24" || nights[1].PromoApplied || nights[1].PromoDiscount != 0 || nights[1].FinalRate != 700000 {
+		t.Errorf("Dec 24 unexpected: %+v", nights[1])
+	}
+	if nights[2].Date != "2026-12-25" || nights[2].PromoApplied || nights[2].PromoDiscount != 0 || nights[2].FinalRate != 700000 {
+		t.Errorf("Dec 25 unexpected: %+v", nights[2])
+	}
+
+	// 2. ValidateOfferCode matches per-night breakdown
+	valResp, err := svc.ValidateOfferCode(&dto.ValidateOfferRequest{
+		Code:         promoCode,
+		RoomId:       roomId,
+		CheckInDate:  "2026-12-23",
+		CheckOutDate: "2026-12-26",
+	})
+	if err != nil {
+		t.Fatalf("ValidateOfferCode failed: %v", err)
+	}
+	if !valResp.Valid || valResp.EligibleNights != 1 || valResp.TotalNights != 3 || valResp.DiscountAmount != 70000 {
+		t.Fatalf("unexpected ValidateOfferCode response: %+v", valResp)
+	}
+
+	// 3. Store persists per-night promo discount (2,030,000 total without tax)
+	created, err := svc.Store(&dto.CreateReservationRequest{
+		CheckInDate:  "2026-12-23",
+		CheckOutDate: "2026-12-26",
+		FirstName:    "Guest",
+		Phone:        "08123456789",
+		OfferCode:    &promoCode,
+		IncludeTax:   &includeTax,
+		Rooms:        []dto.ReservationRoomInput{{RoomId: roomId, Adults: 2}},
+	}, "staff-1")
+	if err != nil {
+		t.Fatalf("Store failed: %v", err)
+	}
+	if created.DiscountAmount != 70000 || created.TotalAmount != 2030000 {
+		t.Fatalf("unexpected stored totals: disc=%.0f total=%.0f", created.DiscountAmount, created.TotalAmount)
+	}
+
+	// 4. Partial overlap at start of promo (check-in Dec 19, check-out Dec 22 -> Dec 20 & Dec 21 eligible)
+	partial, err := svc.CalculateQuote(&dto.CalculateQuoteRequest{
+		CheckInDate:  "2026-12-19",
+		CheckOutDate: "2026-12-22",
+		OfferCode:    &promoCode,
+		IncludeTax:   &includeTax,
+		Rooms:        []dto.ReservationRoomInput{{RoomId: roomId, Adults: 2}},
+	})
+	if err != nil {
+		t.Fatalf("partial overlap quote failed: %v", err)
+	}
+	if partial.DiscountTotal != 140000 || partial.GrandTotal != 1960000 {
+		t.Fatalf("expected 140000 disc & 1960000 grand, got disc=%.0f grand=%.0f", partial.DiscountTotal, partial.GrandTotal)
+	}
+
+	// 5. Fixed discount applies once across eligible nights (Dec 22 & Dec 23 eligible out of Dec 22..Dec 25)
+	fixedQuote, err := svc.CalculateQuote(&dto.CalculateQuoteRequest{
+		CheckInDate:  "2026-12-22",
+		CheckOutDate: "2026-12-25",
+		OfferCode:    &fixedCode,
+		IncludeTax:   &includeTax,
+		Rooms:        []dto.ReservationRoomInput{{RoomId: roomId, Adults: 2}},
+	})
+	if err != nil {
+		t.Fatalf("fixed promo quote failed: %v", err)
+	}
+	if fixedQuote.DiscountTotal != 50000 || fixedQuote.GrandTotal != 2050000 {
+		t.Fatalf("expected 50000 fixed disc & 2050000 grand, got disc=%.0f grand=%.0f", fixedQuote.DiscountTotal, fixedQuote.GrandTotal)
+	}
+
+	// 6. Zero overlap (Dec 24..Dec 26) -> offer rejected / Valid=false
+	noOverlap, err := svc.ValidateOfferCode(&dto.ValidateOfferRequest{
+		Code:         promoCode,
+		RoomId:       roomId,
+		CheckInDate:  "2026-12-24",
+		CheckOutDate: "2026-12-26",
+	})
+	if err != nil {
+		t.Fatalf("no-overlap ValidateOfferCode unexpected err: %v", err)
+	}
+	if noOverlap.Valid {
+		t.Fatalf("expected Valid=false when no stay nights fall in promo period, got %+v", noOverlap)
+	}
+}

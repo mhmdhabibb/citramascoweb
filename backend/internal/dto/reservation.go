@@ -286,10 +286,14 @@ type CalculateQuoteRequest struct {
 }
 
 type NightlyRateBreakdown struct {
-	Date      string  `json:"date"`
-	DayOfWeek string  `json:"day_of_week"`
-	IsWeekend bool    `json:"is_weekend"`
-	Rate      float64 `json:"rate"`
+	Date          string  `json:"date"`
+	DayOfWeek     string  `json:"day_of_week"`
+	IsWeekend     bool    `json:"is_weekend"`
+	Rate          float64 `json:"rate"`
+	PromoCode     string  `json:"promo_code,omitempty"`
+	PromoApplied  bool    `json:"promo_applied"`
+	PromoDiscount float64 `json:"promo_discount"`
+	FinalRate     float64 `json:"final_rate"`
 }
 
 type RoomQuoteBreakdown struct {
@@ -354,15 +358,18 @@ type ValidateOfferRequest struct {
 }
 
 type ValidateOfferResponse struct {
-	Valid          bool    `json:"valid"`
-	Code           string  `json:"code"`
-	Title          string  `json:"title,omitempty"`
-	DiscountType   string  `json:"discount_type,omitempty"`
-	DiscountPct    int     `json:"discount_pct"`
-	DiscountFixed  float64 `json:"discount_fixed"`
-	DiscountAmount float64 `json:"discount_amount"`
-	MinNights      int     `json:"min_nights"`
-	Message        string  `json:"message"`
+	Valid          bool                   `json:"valid"`
+	Code           string                 `json:"code"`
+	Title          string                 `json:"title,omitempty"`
+	DiscountType   string                 `json:"discount_type,omitempty"`
+	DiscountPct    int                    `json:"discount_pct"`
+	DiscountFixed  float64                `json:"discount_fixed"`
+	DiscountAmount float64                `json:"discount_amount"`
+	MinNights      int                    `json:"min_nights"`
+	EligibleNights int                    `json:"eligible_nights"`
+	TotalNights    int                    `json:"total_nights"`
+	NightlyDetails []NightlyRateBreakdown `json:"nightly_details,omitempty"`
+	Message        string                 `json:"message"`
 }
 
 type CreateInclusionRequest struct {

@@ -319,23 +319,38 @@ func (s *reservationService) applyUpdateOfferAndTotals(
 
 	offerDiscount := 0.0
 	if isOffer && offerCode != "" {
+		var pct int
+		var fixed float64
 		if reservation.OfferCode == nil || *reservation.OfferCode != offerCode {
-			pct, fixed, err := s.validateOfferCode(offerCode, checkinDate, totalNight)
+			var err error
+			pct, fixed, err = s.validateOfferCode(offerCode, checkinDate, totalNight)
 			if err != nil {
 				return err
 			}
 			_ = s.roomRepo.DecrementOfferQuota(offerCode)
-			if fixed > 0 {
-				offerDiscount = fixed
-			} else if pct > 0 {
-				offerDiscount = roomTotal * float64(pct) / 100.0
-			}
 		} else if offerData, err := s.roomRepo.GetOfferByCode(offerCode); err == nil {
 			if strings.EqualFold(offerData.DiscountType, "fixed") && offerData.DiscountValue > 0 {
-				offerDiscount = offerData.DiscountValue
+				fixed = offerData.DiscountValue
 			} else if offerData.Discount != nil && *offerData.Discount > 0 {
-				offerDiscount = roomTotal * float64(*offerData.Discount) / 100.0
+				pct = *offerData.Discount
+			} else if offerData.DiscountValue > 0 {
+				pct = int(offerData.DiscountValue)
 			}
+		}
+		offerData, _ := s.roomRepo.GetOfferByCode(offerCode)
+		checkoutDate := checkinDate.AddDate(0, 0, totalNight)
+		if len(reservation.Rooms) > 0 {
+			for _, rm := range reservation.Rooms {
+				if roomData, rErr := s.roomRepo.GetById(rm.RoomId); rErr == nil && roomData != nil {
+					_, _, _, _, _, nightlyList := s.calculateRoomPricing(roomData, rm.RoomRateId, checkinDate, checkoutDate, totalNight)
+					_, roomOfferDisc, _ := applyOfferPerNight(nightlyList, offerCode, pct, fixed, offerData)
+					offerDiscount += roomOfferDisc
+				}
+			}
+		} else if roomData, rErr := s.roomRepo.GetById(reservation.RoomId); rErr == nil && roomData != nil {
+			_, _, _, _, _, nightlyList := s.calculateRoomPricing(roomData, reservation.RoomRateId, checkinDate, checkoutDate, totalNight)
+			_, roomOfferDisc, _ := applyOfferPerNight(nightlyList, offerCode, pct, fixed, offerData)
+			offerDiscount = roomOfferDisc
 		}
 		isTrue := true
 		reservation.IsOffer = &isTrue

@@ -2,6 +2,7 @@ package reservation
 
 import (
 	"citramascoweb-backend/internal/dto"
+	"citramascoweb-backend/internal/modules/offer"
 	"citramascoweb-backend/internal/modules/rooms"
 	"errors"
 	"fmt"
@@ -9,6 +10,72 @@ import (
 	"strings"
 	"time"
 )
+
+// dateOnlyUTC normalizes t to 00:00:00 UTC for inclusive calendar-date comparisons.
+func dateOnlyUTC(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// isDateInOfferRange reports whether night falls inclusively within offerData's ValidStart..ValidEnd range.
+// A nil bound is treated as unbounded on that side.
+func isDateInOfferRange(night time.Time, offerData *offer.Offer) bool {
+	if offerData == nil {
+		return false
+	}
+	n := dateOnlyUTC(night)
+	if offerData.ValidStart != nil && n.Before(dateOnlyUTC(time.Time(*offerData.ValidStart))) {
+		return false
+	}
+	if offerData.ValidEnd != nil && n.After(dateOnlyUTC(time.Time(*offerData.ValidEnd))) {
+		return false
+	}
+	return true
+}
+
+// applyOfferPerNight evaluates an offer independently on each billed night in breakdown.
+// Percentage offers apply to every eligible night within offerData's inclusive date range;
+// fixed offers consume discountFixed once across the eligible nights (capped per night at the night's rate).
+func applyOfferPerNight(
+	breakdown []dto.NightlyRateBreakdown,
+	offerCode string,
+	discountPct int,
+	discountFixed float64,
+	offerData *offer.Offer,
+) ([]dto.NightlyRateBreakdown, float64, int) {
+	updated := make([]dto.NightlyRateBreakdown, len(breakdown))
+	totalDiscount := 0.0
+	eligibleNights := 0
+	remainingFixed := discountFixed
+
+	for i, night := range breakdown {
+		night.PromoApplied = false
+		night.PromoCode = ""
+		night.PromoDiscount = 0
+		night.FinalRate = night.Rate
+
+		nightDate, err := time.Parse("2006-01-02", night.Date)
+		if err == nil && isDateInOfferRange(nightDate, offerData) {
+			disc := 0.0
+			if discountFixed > 0 {
+				if remainingFixed > 0 {
+					disc = math.Min(night.Rate, remainingFixed)
+					remainingFixed -= disc
+				}
+			} else if discountPct > 0 {
+				disc = math.Round(night.Rate * float64(discountPct) / 100.0)
+			}
+			night.PromoCode = offerCode
+			night.PromoApplied = disc > 0
+			night.PromoDiscount = disc
+			night.FinalRate = math.Max(0, night.Rate-disc)
+			totalDiscount += disc
+			eligibleNights++
+		}
+		updated[i] = night
+	}
+
+	return updated, totalDiscount, eligibleNights
+}
 
 // calculateRoomPricing computes the nightly rate, weekend rate, rate plan name, whether a weekend rate applies,
 // total rate, and per-night breakdown for a room over [checkinDate, checkoutDate).
@@ -95,6 +162,7 @@ func (s *reservationService) calculateRoomPricing(
 			DayOfWeek: wd.String(),
 			IsWeekend: isWknd,
 			Rate:      rateForNight,
+			FinalRate: rateForNight,
 		})
 	}
 
@@ -107,8 +175,9 @@ func (s *reservationService) calculateRoomPricing(
 	return nightlyRate, wkRate, rateName, weekendActive, sum, breakdown
 }
 
-// validateOfferCode checks that offerCode exists, is active for both today and checkinDate, has remaining quota,
-// and satisfies minimum night requirements. It returns either a percentage discount or fixed discount amount.
+// validateOfferCode checks that offerCode exists, is active today, overlaps at least one night
+// of the stay [checkinDate, checkinDate+totalNight), has remaining quota, and satisfies minimum stay rules.
+// It returns either a percentage discount or fixed per-night discount amount.
 func (s *reservationService) validateOfferCode(offerCode string, checkinDate time.Time, totalNight int) (discountPct int, discountFixed float64, err error) {
 	offerData, err := s.roomRepo.GetOfferByCode(offerCode)
 	if err != nil {
@@ -116,18 +185,27 @@ func (s *reservationService) validateOfferCode(offerCode string, checkinDate tim
 	}
 
 	now := time.Now().UTC()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	if offerData.ValidStart != nil && today.Before(time.Time(*offerData.ValidStart)) {
+	today := dateOnlyUTC(now)
+	if offerData.ValidStart != nil && today.Before(dateOnlyUTC(time.Time(*offerData.ValidStart))) {
 		return 0, 0, errors.New("offer code is not active yet")
 	}
-	if offerData.ValidEnd != nil && today.After(time.Time(*offerData.ValidEnd)) {
+	if offerData.ValidEnd != nil && today.After(dateOnlyUTC(time.Time(*offerData.ValidEnd))) {
 		return 0, 0, errors.New("offer code has expired")
 	}
-	if offerData.ValidStart != nil && checkinDate.Before(time.Time(*offerData.ValidStart)) {
-		return 0, 0, errors.New("offer code is not active ")
+
+	nights := totalNight
+	if nights < 1 {
+		nights = 1
 	}
-	if offerData.ValidEnd != nil && checkinDate.After(time.Time(*offerData.ValidEnd)) {
-		return 0, 0, errors.New("offer code has expired ")
+	hasEligibleNight := false
+	for d := 0; d < nights; d++ {
+		if isDateInOfferRange(checkinDate.AddDate(0, 0, d), offerData) {
+			hasEligibleNight = true
+			break
+		}
+	}
+	if !hasEligibleNight {
+		return 0, 0, errors.New("offer code is not valid for the selected stay dates")
 	}
 	if offerData.MaxQuota != nil && *offerData.MaxQuota <= 0 {
 		return 0, 0, errors.New("offer code has reached its usage limit")
@@ -283,14 +361,16 @@ func (s *reservationService) CalculateQuote(req *dto.CalculateQuoteRequest) (*dt
 
 	offerDiscount := 0.0
 	if req.OfferCode != nil && strings.TrimSpace(*req.OfferCode) != "" {
-		pct, fixed, err := s.validateOfferCode(strings.TrimSpace(*req.OfferCode), checkinDate, totalNight)
+		codeTrimmed := strings.TrimSpace(*req.OfferCode)
+		pct, fixed, err := s.validateOfferCode(codeTrimmed, checkinDate, totalNight)
 		if err != nil {
 			return nil, err
 		}
-		if fixed > 0 {
-			offerDiscount = fixed
-		} else if pct > 0 {
-			offerDiscount = roomTotal * float64(pct) / 100.0
+		offerData, _ := s.roomRepo.GetOfferByCode(codeTrimmed)
+		for i := range roomBreakdowns {
+			updatedNights, roomOfferDisc, _ := applyOfferPerNight(roomBreakdowns[i].NightlyBreakdown, codeTrimmed, pct, fixed, offerData)
+			roomBreakdowns[i].NightlyBreakdown = updatedNights
+			offerDiscount += roomOfferDisc
 		}
 	}
 
@@ -420,24 +500,41 @@ func (s *reservationService) ValidateOfferCode(req *dto.ValidateOfferRequest) (*
 		}, nil
 	}
 
-	roomTotal := req.RoomTotal
-	if roomTotal <= 0 && strings.TrimSpace(req.RoomId) != "" {
+	offerData, _ := s.roomRepo.GetOfferByCode(code)
+	var nightly []dto.NightlyRateBreakdown
+	if strings.TrimSpace(req.RoomId) != "" {
 		if roomData, rErr := s.roomRepo.GetById(strings.TrimSpace(req.RoomId)); rErr == nil && roomData != nil {
-			_, _, _, _, computedTotal, _ := s.calculateRoomPricing(roomData, req.RoomRateId, checkinDate, checkoutDate, totalNight)
-			roomTotal = computedTotal
+			_, _, _, _, _, nightly = s.calculateRoomPricing(roomData, req.RoomRateId, checkinDate, checkoutDate, totalNight)
+		}
+	}
+	if len(nightly) == 0 {
+		perNight := 0.0
+		if totalNight > 0 {
+			perNight = req.RoomTotal / float64(totalNight)
+		}
+		nightly = make([]dto.NightlyRateBreakdown, 0, totalNight)
+		for d := 0; d < totalNight; d++ {
+			nd := checkinDate.AddDate(0, 0, d)
+			wd := nd.Weekday()
+			nightly = append(nightly, dto.NightlyRateBreakdown{
+				Date:      nd.Format("2006-01-02"),
+				DayOfWeek: wd.String(),
+				IsWeekend: wd == time.Saturday || wd == time.Sunday,
+				Rate:      perNight,
+				FinalRate: perNight,
+			})
 		}
 	}
 
-	discountAmount := fixed
+	nightlyDetails, discountAmount, eligibleNights := applyOfferPerNight(nightly, code, pct, fixed, offerData)
 	discountType := "fixed"
 	if fixed <= 0 && pct > 0 {
 		discountType = "percentage"
-		discountAmount = math.Round(roomTotal * float64(pct) / 100.0)
 	}
 
 	title := code
 	minNights := 1
-	if offerData, oErr := s.roomRepo.GetOfferByCode(code); oErr == nil && offerData != nil {
+	if offerData != nil {
 		if offerData.Title != "" {
 			title = offerData.Title
 		}
@@ -455,6 +552,9 @@ func (s *reservationService) ValidateOfferCode(req *dto.ValidateOfferRequest) (*
 		DiscountFixed:  fixed,
 		DiscountAmount: discountAmount,
 		MinNights:      minNights,
+		EligibleNights: eligibleNights,
+		TotalNights:    totalNight,
+		NightlyDetails: nightlyDetails,
 		Message:        "Offer code is valid",
 	}, nil
 }

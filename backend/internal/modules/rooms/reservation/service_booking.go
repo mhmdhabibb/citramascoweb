@@ -568,10 +568,13 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 		if err != nil {
 			return nil, err
 		}
-		if fixed > 0 {
-			offerDiscount = fixed
-		} else if pct > 0 {
-			offerDiscount = builtRooms.RoomTotal * float64(pct) / 100.0
+		offerData, _ := s.roomRepo.GetOfferByCode(codeTrimmed)
+		for _, rm := range builtRooms.Rooms {
+			if roomData, rErr := s.roomRepo.GetById(rm.RoomId); rErr == nil && roomData != nil {
+				_, _, _, _, _, nightlyList := s.calculateRoomPricing(roomData, rm.RoomRateId, checkinDate, checkoutDate, totalNight)
+				_, roomOfferDisc, _ := applyOfferPerNight(nightlyList, codeTrimmed, pct, fixed, offerData)
+				offerDiscount += roomOfferDisc
+			}
 		}
 		offerApplied = &codeTrimmed
 		isOfferVal = true
