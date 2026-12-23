@@ -548,4 +548,39 @@ func TestPerNightPromoPricing(t *testing.T) {
 	if noOverlap.Valid {
 		t.Fatalf("expected Valid=false when no stay nights fall in promo period, got %+v", noOverlap)
 	}
+
+	// 7. StartTime/EndTime enforcement on today's date + unlimited quota (MaxQuota == nil)
+	loc, lErr := time.LoadLocation("Asia/Jakarta")
+	if lErr != nil {
+		loc = time.FixedZone("WIB", 7*3600)
+	}
+	now := time.Now().In(loc)
+	todayStr := now.Format("2006-01-02")
+	todayCustom, _ := dto.ParseCustomDate(todayStr)
+	futureTime := now.Add(2 * time.Hour).Format("15:04")
+	pastTime := now.Add(-2 * time.Hour).Format("15:04")
+	if now.Hour() < 22 {
+		roomRepo.offers["LATER_TODAY"] = &offer.Offer{
+			Id: "offer-later", Code: "LATER_TODAY", DiscountType: "percentage", DiscountValue: 10,
+			ValidStart: todayCustom, StartTime: futureTime, MaxQuota: nil, IsActive: true,
+		}
+		resp, err := svc.ValidateOfferCode(&dto.ValidateOfferRequest{
+			Code: "LATER_TODAY", RoomId: roomId, CheckInDate: todayStr, CheckOutDate: now.AddDate(0, 0, 1).Format("2006-01-02"),
+		})
+		if err != nil || resp.Valid {
+			t.Fatalf("expected LATER_TODAY to be rejected before StartTime, got resp=%+v err=%v", resp, err)
+		}
+	}
+	if now.Hour() >= 2 {
+		roomRepo.offers["ENDED_TODAY"] = &offer.Offer{
+			Id: "offer-ended", Code: "ENDED_TODAY", DiscountType: "percentage", DiscountValue: 10,
+			ValidEnd: todayCustom, EndTime: pastTime, MaxQuota: nil, IsActive: true,
+		}
+		resp, err := svc.ValidateOfferCode(&dto.ValidateOfferRequest{
+			Code: "ENDED_TODAY", RoomId: roomId, CheckInDate: todayStr, CheckOutDate: now.AddDate(0, 0, 1).Format("2006-01-02"),
+		})
+		if err != nil || resp.Valid {
+			t.Fatalf("expected ENDED_TODAY to be rejected after EndTime, got resp=%+v err=%v", resp, err)
+		}
+	}
 }

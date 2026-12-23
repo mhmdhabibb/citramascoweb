@@ -282,3 +282,130 @@ func TestOfferRepository(t *testing.T) {
 		t.Fatal("expected db error")
 	}
 }
+
+func TestOfferTimeWindowAndUnlimitedQuota(t *testing.T) {
+	var saved *Offer
+	repo := &mockOfferRepo{
+		createFn: func(o *Offer) error {
+			saved = o
+			return nil
+		},
+		getByIdFn: func(id string) (*Offer, error) {
+			if saved == nil || saved.Id != id {
+				return nil, errors.New("not found")
+			}
+			return saved, nil
+		},
+		updateFn: func(id string, o *Offer) error {
+			saved = o
+			return nil
+		},
+	}
+	svc := NewOfferService(repo)
+
+	// 1. Optional/omitted quota -> unlimited (MaxQuota == nil) with valid start/end times
+	if err := svc.Create(&dto.CreateOfferRequest{
+		Title:      "Flash Sale",
+		Code:       "FLASH10",
+		ValidStart: "2026-12-23",
+		ValidEnd:   "2026-12-23",
+		StartTime:  "09:00",
+		EndTime:    "17:30",
+	}); err != nil {
+		t.Fatalf("Create with start/end time & unlimited quota failed: %v", err)
+	}
+	if saved == nil || saved.StartTime != "09:00" || saved.EndTime != "17:30" || saved.MaxQuota != nil {
+		t.Fatalf("unexpected saved offer: %+v", saved)
+	}
+
+	// 2. Zero quota treated as unlimited (nil)
+	zero := 0
+	if err := svc.Update(saved.Id, &dto.UpdateOfferRequest{
+		Title:      "Flash Sale",
+		Code:       "FLASH10",
+		ValidStart: "2026-12-23",
+		ValidEnd:   "2026-12-23",
+		StartTime:  "10:00:00",
+		EndTime:    "18:00:00",
+		MaxQuota:   &zero,
+	}); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+	if saved.StartTime != "10:00" || saved.EndTime != "18:00" || saved.MaxQuota != nil {
+		t.Fatalf("expected normalized HH:MM and nil quota, got %+v", saved)
+	}
+
+	// 3. Invalid time formats rejected
+	if err := svc.Create(&dto.CreateOfferRequest{Title: "Bad", StartTime: "25:99"}); err == nil {
+		t.Fatal("expected invalid start_time error")
+	}
+	if err := svc.Create(&dto.CreateOfferRequest{Title: "Bad", EndTime: "not-a-time"}); err == nil {
+		t.Fatal("expected invalid end_time error")
+	}
+
+	// 4. Same-day end_time <= start_time rejected
+	if err := svc.Create(&dto.CreateOfferRequest{
+		Title:      "Bad Window",
+		ValidStart: "2026-12-23",
+		ValidEnd:   "2026-12-23",
+		StartTime:  "18:00",
+		EndTime:    "10:00",
+	}); err == nil {
+		t.Fatal("expected end_time before start_time error")
+	}
+
+	// 5. valid_end before valid_start rejected
+	if err := svc.Create(&dto.CreateOfferRequest{
+		Title:      "Bad Dates",
+		ValidStart: "2026-12-25",
+		ValidEnd:   "2026-12-20",
+	}); err == nil {
+		t.Fatal("expected valid_end before valid_start error")
+	}
+
+	// 6. Negative quota rejected
+	neg := -5
+	if err := svc.Create(&dto.CreateOfferRequest{Title: "Neg Quota", MaxQuota: &neg}); err == nil {
+		t.Fatal("expected negative quota error")
+	}
+}
+
+func TestOfferRepositoryPopulatesUsedFromReservations(t *testing.T) {
+	db, state, err := testutil.NewStubDB()
+	if err != nil {
+		t.Fatalf("NewStubDB: %v", err)
+	}
+	repo := NewOfferRepository(db)
+
+	state.QueueResult([]string{"id", "title", "code"}, [][]driver.Value{
+		{"o1", "Christmas", "CHRISTMAS2026"},
+		{"o2", "Summer", "SUMMER2026"},
+	})
+	state.QueueResult([]string{"code", "count"}, [][]driver.Value{
+		{"christmas2026", int64(3)},
+	})
+
+	list, err := repo.GetAlls()
+	if err != nil {
+		t.Fatalf("GetAlls failed: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("expected 2 offers, got %d", len(list))
+	}
+	if list[0].Used != 3 {
+		t.Fatalf("expected CHRISTMAS2026 used=3, got %d", list[0].Used)
+	}
+	if list[1].Used != 0 {
+		t.Fatalf("expected SUMMER2026 used=0, got %d", list[1].Used)
+	}
+
+	state.QueueResult([]string{"id", "title", "code"}, [][]driver.Value{{"o1", "Christmas", "CHRISTMAS2026"}})
+	state.QueueResult([]string{"code", "count"}, [][]driver.Value{{"christmas2026", int64(4)}})
+	one, err := repo.GetById("o1")
+	if err != nil {
+		t.Fatalf("GetById failed: %v", err)
+	}
+	if one.Used != 4 {
+		t.Fatalf("expected GetById used=4, got %d", one.Used)
+	}
+}

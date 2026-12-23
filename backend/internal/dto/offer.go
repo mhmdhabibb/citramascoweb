@@ -118,6 +118,8 @@ type CreateOfferRequest struct {
 	Code        string  `json:"code" form:"code"`
 	ValidStart  string  `json:"valid_start" form:"valid_start"`
 	ValidEnd    string  `json:"valid_end" form:"valid_end"`
+	StartTime   string  `json:"start_time" form:"start_time"`
+	EndTime     string  `json:"end_time" form:"end_time"`
 	MaxQuota    *int    `json:"max_quota" form:"max_quota"`
 	Description *string `json:"description" form:"description"`
 	Status      *string `json:"status" form:"status"`
@@ -133,6 +135,8 @@ type UpdateOfferRequest struct {
 	Discount    *int    `json:"discount" form:"discount"`
 	ValidStart  string  `json:"valid_start" form:"valid_start"`
 	ValidEnd    string  `json:"valid_end" form:"valid_end"`
+	StartTime   string  `json:"start_time" form:"start_time"`
+	EndTime     string  `json:"end_time" form:"end_time"`
 	MaxQuota    *int    `json:"max_quota" form:"max_quota"`
 	Description *string `json:"description" form:"description"`
 	Status      *string `json:"status" form:"status"`

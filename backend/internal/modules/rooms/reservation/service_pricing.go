@@ -175,22 +175,46 @@ func (s *reservationService) calculateRoomPricing(
 	return nightlyRate, wkRate, rateName, weekendActive, sum, breakdown
 }
 
-// validateOfferCode checks that offerCode exists, is active today, overlaps at least one night
-// of the stay [checkinDate, checkinDate+totalNight), has remaining quota, and satisfies minimum stay rules.
-// It returns either a percentage discount or fixed per-night discount amount.
+// combineDateAndTime combines the calendar date from d with an optional "HH:MM" clock time
+// in loc. When clockTime is empty or invalid, fallbackHour/fallbackMin/fallbackSec are used.
+func combineDateAndTime(d time.Time, clockTime string, fallbackHour, fallbackMin, fallbackSec int, loc *time.Location) time.Time {
+	h, m, sec := fallbackHour, fallbackMin, fallbackSec
+	if s := strings.TrimSpace(clockTime); s != "" {
+		if parsed, err := time.Parse("15:04", s); err == nil {
+			h, m, sec = parsed.Hour(), parsed.Minute(), 0
+		} else if parsed, err := time.Parse("15:04:05", s); err == nil {
+			h, m, sec = parsed.Hour(), parsed.Minute(), parsed.Second()
+		}
+	}
+	return time.Date(d.Year(), d.Month(), d.Day(), h, m, sec, 0, loc)
+}
+
+// validateOfferCode checks that offerCode exists, is active at the current date/time (respecting optional
+// StartTime and EndTime), overlaps at least one night of the stay [checkinDate, checkinDate+totalNight),
+// has remaining quota (nil MaxQuota means unlimited), and satisfies minimum stay rules.
+// It returns either a percentage discount or fixed per-night/stay discount amount.
 func (s *reservationService) validateOfferCode(offerCode string, checkinDate time.Time, totalNight int) (discountPct int, discountFixed float64, err error) {
 	offerData, err := s.roomRepo.GetOfferByCode(offerCode)
 	if err != nil {
 		return 0, 0, errors.New("invalid offer code")
 	}
 
-	now := time.Now().UTC()
-	today := dateOnlyUTC(now)
-	if offerData.ValidStart != nil && today.Before(dateOnlyUTC(time.Time(*offerData.ValidStart))) {
-		return 0, 0, errors.New("offer code is not active yet")
+	loc, lErr := time.LoadLocation("Asia/Jakarta")
+	if lErr != nil {
+		loc = time.FixedZone("WIB", 7*3600)
 	}
-	if offerData.ValidEnd != nil && today.After(dateOnlyUTC(time.Time(*offerData.ValidEnd))) {
-		return 0, 0, errors.New("offer code has expired")
+	now := time.Now().In(loc)
+	if offerData.ValidStart != nil {
+		startAt := combineDateAndTime(time.Time(*offerData.ValidStart), offerData.StartTime, 0, 0, 0, loc)
+		if now.Before(startAt) {
+			return 0, 0, errors.New("offer code is not active yet")
+		}
+	}
+	if offerData.ValidEnd != nil {
+		endAt := combineDateAndTime(time.Time(*offerData.ValidEnd), offerData.EndTime, 23, 59, 59, loc)
+		if now.After(endAt) {
+			return 0, 0, errors.New("offer code has expired")
+		}
 	}
 
 	nights := totalNight

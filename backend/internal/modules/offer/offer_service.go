@@ -3,10 +3,57 @@ package offer
 import (
 	"citramascoweb-backend/internal/dto"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// normalizeOfferTime validates an optional HH:MM (or HH:MM:SS) 24-hour clock string
+// and returns it formatted as "HH:MM". Empty input returns "".
+func normalizeOfferTime(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	if t, err := time.Parse("15:04", s); err == nil {
+		return t.Format("15:04"), nil
+	}
+	if t, err := time.Parse("15:04:05", s); err == nil {
+		return t.Format("15:04"), nil
+	}
+	return "", errors.New("Invalid time format, expected HH:MM")
+}
+
+// validateOfferSchedule checks that start/end dates and optional start/end times form a valid window.
+func validateOfferSchedule(validStart, validEnd *dto.CustomDate, startTime, endTime string) error {
+	if validStart == nil || validEnd == nil {
+		return nil
+	}
+	s := time.Time(*validStart)
+	e := time.Time(*validEnd)
+	sDay := time.Date(s.Year(), s.Month(), s.Day(), 0, 0, 0, 0, time.UTC)
+	eDay := time.Date(e.Year(), e.Month(), e.Day(), 0, 0, 0, 0, time.UTC)
+	if eDay.Before(sDay) {
+		return errors.New("valid_end cannot be before valid_start")
+	}
+	if sDay.Equal(eDay) && startTime != "" && endTime != "" && endTime <= startTime {
+		return errors.New("end_time must be after start_time")
+	}
+	return nil
+}
+
+// normalizeOfferQuota treats nil or 0 as unlimited (nil) and rejects negative quota values.
+func normalizeOfferQuota(q *int) (*int, error) {
+	if q == nil || *q == 0 {
+		return nil, nil
+	}
+	if *q < 0 {
+		return nil, errors.New("max_quota cannot be negative")
+	}
+	val := *q
+	return &val, nil
+}
 
 type offerService struct {
 	repo OfferRepositoryInterface
@@ -86,6 +133,25 @@ func (s *offerService) Create(req *dto.CreateOfferRequest) error {
 		return errors.New("Invalid valid_end date format")
 	}
 
+	startTime, err := normalizeOfferTime(req.StartTime)
+	if err != nil {
+		return errors.New("Invalid start_time format, expected HH:MM")
+	}
+
+	endTime, err := normalizeOfferTime(req.EndTime)
+	if err != nil {
+		return errors.New("Invalid end_time format, expected HH:MM")
+	}
+
+	if err := validateOfferSchedule(validStart, validEnd, startTime, endTime); err != nil {
+		return err
+	}
+
+	maxQuota, err := normalizeOfferQuota(req.MaxQuota)
+	if err != nil {
+		return err
+	}
+
 	statusVal := OfferStatusDraft
 	if req.Status != nil && *req.Status != "" {
 		statusVal = OfferStatus(*req.Status)
@@ -105,7 +171,9 @@ func (s *offerService) Create(req *dto.CreateOfferRequest) error {
 		Code:        req.Code,
 		ValidStart:  validStart,
 		ValidEnd:    validEnd,
-		MaxQuota:    req.MaxQuota,
+		StartTime:   startTime,
+		EndTime:     endTime,
+		MaxQuota:    maxQuota,
 		Description: req.Description,
 		Discounted:  discounted,
 		Image:       image,
@@ -143,6 +211,25 @@ func (s *offerService) Update(id string, req *dto.UpdateOfferRequest) error {
 		return errors.New("Invalid valid_end date format")
 	}
 
+	startTime, err := normalizeOfferTime(req.StartTime)
+	if err != nil {
+		return errors.New("Invalid start_time format, expected HH:MM")
+	}
+
+	endTime, err := normalizeOfferTime(req.EndTime)
+	if err != nil {
+		return errors.New("Invalid end_time format, expected HH:MM")
+	}
+
+	if err := validateOfferSchedule(validStart, validEnd, startTime, endTime); err != nil {
+		return err
+	}
+
+	maxQuota, err := normalizeOfferQuota(req.MaxQuota)
+	if err != nil {
+		return err
+	}
+
 	offer.Title = req.Title
 	offer.Discount = req.Discount
 	if req.SubTitle != nil {
@@ -152,7 +239,9 @@ func (s *offerService) Update(id string, req *dto.UpdateOfferRequest) error {
 	offer.Description = req.Description
 	offer.ValidStart = validStart
 	offer.ValidEnd = validEnd
-	offer.MaxQuota = req.MaxQuota
+	offer.StartTime = startTime
+	offer.EndTime = endTime
+	offer.MaxQuota = maxQuota
 	offer.Code = req.Code
 
 	if offer.Price != nil {

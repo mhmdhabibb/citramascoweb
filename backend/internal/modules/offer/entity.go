@@ -30,7 +30,10 @@ type Offer struct {
 	Discounted    *int            `json:"discounteed"`
 	ValidStart    *dto.CustomDate `json:"valid_start"`
 	ValidEnd      *dto.CustomDate `json:"valid_end"`
-	MaxQuota      *int            `json:"max_quota"`
+	StartTime     string          `gorm:"type:varchar(10)" json:"start_time"` // optional HH:MM (24-hour)
+	EndTime       string          `gorm:"type:varchar(10)" json:"end_time"`   // optional HH:MM (24-hour)
+	MaxQuota      *int            `json:"max_quota"`                          // nil means unlimited quota
+	Used          int64           `gorm:"-" json:"used"`                      // computed count of non-cancelled/non-rejected reservations using this offer's code
 	Description   *string         `json:"description"`
 	IsActive      bool            `gorm:"default:true" json:"is_active"`
 	CreatedAt     time.Time       `json:"created_at"`
