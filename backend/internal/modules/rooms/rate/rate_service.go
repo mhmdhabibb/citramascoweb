@@ -3,10 +3,25 @@ package rate
 import (
 	"citramascoweb-backend/internal/dto"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// normalizeWindowType validates and normalizes window_type to "window" or "no_window".
+func normalizeWindowType(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "window", "window room", "with window", "yes":
+		return "window", nil
+	case "no_window", "no window", "no-window", "non_window", "non-window", "non-window room", "without window", "no":
+		return "no_window", nil
+	case "":
+		return "", errors.New("window_type is required ('window' or 'no_window')")
+	default:
+		return "", errors.New("window_type must be 'window' or 'no_window'")
+	}
+}
 
 type rateService struct {
 	roomRateRepository RateRepositoryInterface
@@ -37,9 +52,22 @@ func (s *rateService) FindAll() ([]RoomRate, error) {
 	return roomrates, nil
 }
 
-// Create validates that base, weekend, and prediction rates are non-negative
-// and min <= max, constructs a RoomRate with a new UUID, and persists it.
+// Create validates required room options (category_id, type_id, window_type),
+// checks that base, weekend, and prediction rates are non-negative and min <= max,
+// constructs a RoomRate with a new UUID, and persists it.
 func (s *rateService) Create(req *dto.CreateRoomRateRequest) error {
+	categoryId := strings.TrimSpace(req.CategoryId)
+	if categoryId == "" {
+		return errors.New("category_id is required")
+	}
+	typeId := strings.TrimSpace(req.TypeId)
+	if typeId == "" {
+		return errors.New("type_id is required")
+	}
+	windowType, err := normalizeWindowType(req.WindowType)
+	if err != nil {
+		return err
+	}
 	if req.BaseRate < 0 || req.WeekendRate < 0 {
 		return errors.New("base and weekend rates must not be negative")
 	}
@@ -61,6 +89,9 @@ func (s *rateService) Create(req *dto.CreateRoomRateRequest) error {
 	roomrate := &RoomRate{
 		Id:                uuid.New().String(),
 		Name:              req.Name,
+		CategoryId:        categoryId,
+		TypeId:            typeId,
+		WindowType:        windowType,
 		BaseRate:          req.BaseRate,
 		WeekendRate:       req.WeekendRate,
 		MinPredictionRate: req.MinPredictionRate,
@@ -70,7 +101,7 @@ func (s *rateService) Create(req *dto.CreateRoomRateRequest) error {
 		UpdatedAt:         now,
 	}
 
-	err := s.roomRateRepository.Create(roomrate)
+	err = s.roomRateRepository.Create(roomrate)
 	if err != nil {
 		return err
 	}
@@ -98,6 +129,19 @@ func (s *rateService) Update(id string, req *dto.UpdateRoomRateRequest) error {
 	}
 	if req.Name != "" {
 		rates.Name = req.Name
+	}
+	if strings.TrimSpace(req.CategoryId) != "" {
+		rates.CategoryId = strings.TrimSpace(req.CategoryId)
+	}
+	if strings.TrimSpace(req.TypeId) != "" {
+		rates.TypeId = strings.TrimSpace(req.TypeId)
+	}
+	if strings.TrimSpace(req.WindowType) != "" {
+		windowType, err := normalizeWindowType(req.WindowType)
+		if err != nil {
+			return err
+		}
+		rates.WindowType = windowType
 	}
 	if req.BaseRate >= 0 {
 		rates.BaseRate = req.BaseRate

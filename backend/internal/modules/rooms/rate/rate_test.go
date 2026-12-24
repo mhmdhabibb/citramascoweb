@@ -114,22 +114,37 @@ func TestRateService(t *testing.T) {
 	active := true
 
 	// Create validation errors
-	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", BaseRate: -1, WeekendRate: 100}); err == nil {
+	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", TypeId: "t1", WindowType: "window", BaseRate: 100, WeekendRate: 120}); err == nil {
+		t.Error("expected missing category_id error")
+	}
+	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", CategoryId: "c1", WindowType: "window", BaseRate: 100, WeekendRate: 120}); err == nil {
+		t.Error("expected missing type_id error")
+	}
+	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", CategoryId: "c1", TypeId: "t1", WindowType: "", BaseRate: 100, WeekendRate: 120}); err == nil {
+		t.Error("expected missing window_type error")
+	}
+	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", CategoryId: "c1", TypeId: "t1", WindowType: "balcony", BaseRate: 100, WeekendRate: 120}); err == nil {
+		t.Error("expected invalid window_type error")
+	}
+	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", CategoryId: "c1", TypeId: "t1", WindowType: "window", BaseRate: -1, WeekendRate: 100}); err == nil {
 		t.Error("expected negative base rate error")
 	}
-	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", BaseRate: 100, WeekendRate: 120, MinPredictionRate: &neg}); err == nil {
+	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", CategoryId: "c1", TypeId: "t1", WindowType: "window", BaseRate: 100, WeekendRate: 120, MinPredictionRate: &neg}); err == nil {
 		t.Error("expected negative min prediction error")
 	}
-	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", BaseRate: 100, WeekendRate: 120, MaxPredictionRate: &neg}); err == nil {
+	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", CategoryId: "c1", TypeId: "t1", WindowType: "window", BaseRate: 100, WeekendRate: 120, MaxPredictionRate: &neg}); err == nil {
 		t.Error("expected negative max prediction error")
 	}
-	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", BaseRate: 100, WeekendRate: 120, MinPredictionRate: &high, MaxPredictionRate: &low}); err == nil {
+	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "Bad", CategoryId: "c1", TypeId: "t1", WindowType: "window", BaseRate: 100, WeekendRate: 120, MinPredictionRate: &high, MaxPredictionRate: &low}); err == nil {
 		t.Error("expected min > max error")
 	}
 
-	// Create happy path
+	// Create happy path (also tests friendly window_type normalization)
 	if err := svc.Create(&dto.CreateRoomRateRequest{
 		Name:              "Standard",
+		CategoryId:        "c1",
+		TypeId:            "t1",
+		WindowType:        "Window Room",
 		BaseRate:          500000,
 		WeekendRate:       600000,
 		MinPredictionRate: &low,
@@ -141,6 +156,9 @@ func TestRateService(t *testing.T) {
 	all, err := svc.FindAll()
 	if err != nil || len(all) != 1 {
 		t.Fatalf("FindAll = (%v, %v), want 1", all, err)
+	}
+	if all[0].CategoryId != "c1" || all[0].TypeId != "t1" || all[0].WindowType != "window" {
+		t.Fatalf("unexpected room options on created rate: %+v", all[0])
 	}
 	id := all[0].Id
 
@@ -158,6 +176,9 @@ func TestRateService(t *testing.T) {
 	inactive := false
 	if err := svc.Update(id, &dto.UpdateRoomRateRequest{
 		Name:              "Premium",
+		CategoryId:        "c2",
+		TypeId:            "t2",
+		WindowType:        "Non-Window Room",
 		BaseRate:          700000,
 		WeekendRate:       800000,
 		MinPredictionRate: &low,
@@ -165,6 +186,12 @@ func TestRateService(t *testing.T) {
 		IsActive:          &inactive,
 	}); err != nil {
 		t.Fatalf("Update failed: %v", err)
+	}
+	if updated, _ := svc.GetById(id); updated.CategoryId != "c2" || updated.TypeId != "t2" || updated.WindowType != "no_window" {
+		t.Fatalf("unexpected updated room options: %+v", updated)
+	}
+	if err := svc.Update(id, &dto.UpdateRoomRateRequest{WindowType: "invalid"}); err == nil {
+		t.Error("expected update invalid window_type error")
 	}
 	if err := svc.Update(id, &dto.UpdateRoomRateRequest{MinPredictionRate: &neg}); err == nil {
 		t.Error("expected update negative min error")
@@ -205,7 +232,7 @@ func TestRateService(t *testing.T) {
 	if _, err := svc.GetById("x"); err == nil {
 		t.Error("expected GetById error")
 	}
-	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "A", BaseRate: 10, WeekendRate: 20}); err == nil {
+	if err := svc.Create(&dto.CreateRoomRateRequest{Name: "A", CategoryId: "c1", TypeId: "t1", WindowType: "window", BaseRate: 10, WeekendRate: 20}); err == nil {
 		t.Error("expected Create error")
 	}
 }
@@ -261,7 +288,7 @@ func TestRateHandler(t *testing.T) {
 	repo.statusErr = nil
 
 	// Create & Store OK, bad JSON, service error
-	body, _ := json.Marshal(dto.CreateRoomRateRequest{Name: "Rate 2", BaseRate: 400000, WeekendRate: 450000})
+	body, _ := json.Marshal(dto.CreateRoomRateRequest{Name: "Rate 2", CategoryId: "c1", TypeId: "t1", WindowType: "window", BaseRate: 400000, WeekendRate: 450000})
 	req := httptest.NewRequest(http.MethodPost, "/rates", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
@@ -283,7 +310,7 @@ func TestRateHandler(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("Create bad json got %d, want 400", w.Code)
 	}
-	badBody, _ := json.Marshal(dto.CreateRoomRateRequest{Name: "Neg", BaseRate: -5, WeekendRate: 10})
+	badBody, _ := json.Marshal(dto.CreateRoomRateRequest{Name: "Neg", CategoryId: "c1", TypeId: "t1", WindowType: "window", BaseRate: -5, WeekendRate: 10})
 	req = httptest.NewRequest(http.MethodPost, "/rates", bytes.NewReader(badBody))
 	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()

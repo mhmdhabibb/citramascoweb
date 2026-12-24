@@ -20,22 +20,22 @@ func NewRateRepository(db *gorm.DB) RateRepositoryInterface {
 	return &roomRateRepo{db: db}
 }
 
-// GetAll returns all room rate records as a non-nil slice.
+// GetAll returns all room rate records with Category and Type preloaded as a non-nil slice.
 func (r *roomRateRepo) GetAll() ([]RoomRate, error) {
 	roomrates := make([]RoomRate, 0)
-	err := r.db.Find(&roomrates).Error
+	err := r.db.Preload("Category").Preload("Type").Find(&roomrates).Error
 	if err != nil {
 		return nil, err
 	}
 	return roomrates, nil
 }
 
-// GetById fetches a single room rate matching id.
+// GetById fetches a single room rate matching id with Category and Type preloaded.
 func (r *roomRateRepo) GetById(id string) (*RoomRate, error) {
 
 	var roomrates RoomRate
 
-	err := r.db.First(&roomrates, "id = ?", id).Error
+	err := r.db.Preload("Category").Preload("Type").First(&roomrates, "id = ?", id).Error
 
 	if err != nil {
 		return nil, err
@@ -43,12 +43,12 @@ func (r *roomRateRepo) GetById(id string) (*RoomRate, error) {
 
 	return &roomrates, nil
 }
-// GetByStatus returns all room rates whose is_active column matches status.
+// GetByStatus returns all room rates whose is_active column matches status with Category and Type preloaded.
 func (r *roomRateRepo) GetByStatus(status bool) ([]RoomRate, error) {
 
 	var roomrates []RoomRate
 
-	err := r.db.Find(&roomrates, "is_active = ?", status).Error
+	err := r.db.Preload("Category").Preload("Type").Find(&roomrates, "is_active = ?", status).Error
 
 	if err != nil {
 		return nil, err
@@ -66,6 +66,9 @@ func (r *roomRateRepo) Create(rate *RoomRate) error {
 func (r *roomRateRepo) Update(rate *RoomRate, id string) error {
 	return r.db.Model(RoomRate{}).Where("id = ?", id).Updates(map[string]interface{}{
 		"name":                rate.Name,
+		"category_id":         rate.CategoryId,
+		"type_id":             rate.TypeId,
+		"window_type":         rate.WindowType,
 		"base_rate":           rate.BaseRate,
 		"weekend_rate":        rate.WeekendRate,
 		"min_prediction_rate": rate.MinPredictionRate,
