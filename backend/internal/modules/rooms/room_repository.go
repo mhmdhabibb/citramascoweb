@@ -106,10 +106,11 @@ func (r *roomRepo) Delete(id string) error {
 	return r.db.Where("id = ?", id).Delete(&Room{}).Error
 }
 
-// GetLastRoom returns the most recently created room, or nil, nil if none exist.
+// GetLastRoom returns the most recently created room with standard associations
+// preloaded, or nil, nil if none exist.
 func (r *roomRepo) GetLastRoom() (*Room, error) {
 	var room Room
-	err := r.db.Order("created_at desc").First(&room).Error
+	err := r.basePreloads(r.db).Order("created_at desc").First(&room).Error
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, nil

@@ -387,3 +387,54 @@ func TestCategoryRepository(t *testing.T) {
 		t.Error("expected Delete error")
 	}
 }
+
+func TestCategorySizeField(t *testing.T) {
+	repo := newMockCategoryRepo()
+	svc := NewCategoryService(repo)
+	h := NewCategoryHandler(svc)
+	r := setupCategoryRouter(h)
+
+	// Reject negative size on Create
+	if err := svc.Create(&dto.CreateCategoryRequest{Name: "Bad", Size: -1}); err == nil {
+		t.Fatal("expected error for negative size on Create")
+	}
+
+	// Create via handler with integer size
+	body, _ := json.Marshal(dto.CreateCategoryRequest{Name: "Window Room", Size: 24})
+	req := httptest.NewRequest(http.MethodPost, "/categories", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+
+	list, err := svc.FindAll()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("expected 1 category, got %d (err=%v)", len(list), err)
+	}
+	if list[0].Size != 24 {
+		t.Fatalf("expected Size=24, got %d", list[0].Size)
+	}
+
+	// Reject negative size on Update
+	if err := svc.Update(list[0].Id, &dto.UpdateCategoryRequest{Name: "Window Room", Size: -5}); err == nil {
+		t.Fatal("expected error for negative size on Update")
+	}
+
+	// Update size to new integer value and back to 0
+	if err := svc.Update(list[0].Id, &dto.UpdateCategoryRequest{Name: "Window Room", Size: 32}); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+	got, _ := svc.FindById(list[0].Id)
+	if got.Size != 32 {
+		t.Fatalf("expected Size=32, got %d", got.Size)
+	}
+	if err := svc.Update(list[0].Id, &dto.UpdateCategoryRequest{Name: "Window Room", Size: 0}); err != nil {
+		t.Fatalf("Update to 0 failed: %v", err)
+	}
+	got, _ = svc.FindById(list[0].Id)
+	if got.Size != 0 {
+		t.Fatalf("expected Size=0, got %d", got.Size)
+	}
+}

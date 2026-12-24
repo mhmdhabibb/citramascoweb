@@ -3,6 +3,7 @@ package category
 import (
 	"citramascoweb-backend/internal/dto"
 	"citramascoweb-backend/pkg/utils"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -50,15 +51,19 @@ func (s *categoryService) FindBySlug(slug string) (*Category, error) {
 	return category, nil
 }
 
-// Create constructs a new Category with a generated UUID and slug derived from
-// req.Name, then persists it via the repository.
+// Create constructs a new Category with a generated UUID, slug derived from
+// req.Name, and room size (m²), then persists it via the repository.
 func (s *categoryService) Create(req *dto.CreateCategoryRequest) error {
+	if req.Size < 0 {
+		return errors.New("size cannot be negative")
+	}
 
 	now := time.Now()
 	category := &Category{
 		Id:        uuid.New().String(),
 		Name:      req.Name,
 		Slug:      utils.Slugify(req.Name),
+		Size:      req.Size,
 		CreatedAt: now,
 		IsDeleted: false,
 	}
@@ -71,9 +76,12 @@ func (s *categoryService) Create(req *dto.CreateCategoryRequest) error {
 	return nil
 }
 
-// Update loads the category matching id, updates its name and slug from req,
-// and saves the changes via the repository.
+// Update loads the category matching id, updates its name, slug, and room size (m²)
+// from req, and saves the changes via the repository.
 func (s *categoryService) Update(id string, req *dto.UpdateCategoryRequest) error {
+	if req.Size < 0 {
+		return errors.New("size cannot be negative")
+	}
 
 	category, err := s.categoryRepo.GetById(id)
 	if err != nil {
@@ -82,6 +90,8 @@ func (s *categoryService) Update(id string, req *dto.UpdateCategoryRequest) erro
 
 	category.Name = req.Name
 	category.Slug = utils.Slugify(req.Name)
+	category.Size = req.Size
+	category.UpdatedAt = time.Now()
 
 	err = s.categoryRepo.Update(id, category)
 	if err != nil {

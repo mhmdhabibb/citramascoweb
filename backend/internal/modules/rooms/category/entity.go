@@ -26,6 +26,7 @@ type Category struct {
 	Id        string         `gorm:"type:varchar(191);primaryKey" json:"id"`
 	Name      string         `json:"name"`
 	Slug      string         `json:"slug"`
+	Size      int            `gorm:"default:0" json:"size"`
 	IsDeleted bool           `json:"is_deleted"`
 	Rooms     []CategoryRoom `gorm:"foreignKey:CategoryId" json:"rooms,omitempty"`
 	CreatedAt time.Time      `json:"created_at"`

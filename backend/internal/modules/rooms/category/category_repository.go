@@ -42,10 +42,14 @@ func (r *categoryRepo) Store(category *Category) error {
 
 }
 
-// Update updates the category record matching id with non-zero fields from category.
+// Update updates the category record matching id, explicitly selecting mutable
+// fields so zero values such as size = 0 are persisted.
 func (r *categoryRepo) Update(id string, category *Category) error {
 
-	return r.db.Model(Category{}).Where("id = ?", id).Updates(&category).Error
+	return r.db.Model(&Category{}).
+		Where("id = ?", id).
+		Select("name", "slug", "size", "updated_at").
+		Updates(category).Error
 
 }
 
