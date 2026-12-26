@@ -33,6 +33,7 @@ func (m *RoomUnitModule) RoomUnitRoutes(router *gin.RouterGroup) {
 	router.POST("/room-unit", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.Create)
 	router.PUT("/room-unit/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.Update)
 	router.PATCH("/room-unit/status/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "housekeeping", "reception"), m.Handler.UpdateStatus)
+	router.PATCH("/room-units/status/vacant-clean", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.ForceUpdateAllToVacantClean)
 	router.DELETE("/room-unit/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin"), m.Handler.Delete)
 
 	// Room Statuses (Master Data: VC, VD, OC, OD, OOO, OOS)

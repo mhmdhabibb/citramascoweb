@@ -19,6 +19,7 @@ type RoomUnitRepositoryInterface interface {
 	Update(unit *RoomUnit, id string) error
 	UpdateStatus(id string, status string) error
 	UpdateRoomStatusId(id string, statusId *string) error
+	ForceUpdateAllStatus(statusId string, statusCode string) (int64, error)
 	Delete(id string) error
 
 	// RoomStatus operations
@@ -229,6 +230,19 @@ func (r *roomUnitRepository) UpdateStatus(id string, status string) error {
 // UpdateRoomStatusId updates only the room_status_id foreign key for unit id.
 func (r *roomUnitRepository) UpdateRoomStatusId(id string, statusId *string) error {
 	return r.db.Model(&RoomUnit{}).Where("id = ?", id).Update("room_status_id", statusId).Error
+}
+
+// ForceUpdateAllStatus updates room_status_id and status for all non-deleted
+// room units and returns the number of rows affected.
+func (r *roomUnitRepository) ForceUpdateAllStatus(statusId string, statusCode string) (int64, error) {
+	res := r.db.Model(&RoomUnit{}).
+		Where("deleted_at IS NULL").
+		Updates(map[string]interface{}{
+			"room_status_id": statusId,
+			"status":         statusCode,
+			"updated_at":     time.Now(),
+		})
+	return res.RowsAffected, res.Error
 }
 
 // Delete removes the room unit record matching id.

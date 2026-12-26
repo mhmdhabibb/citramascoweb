@@ -5,6 +5,7 @@ import (
 	"citramascoweb-backend/internal/modules/rooms/category"
 	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/types"
+	"encoding/json"
 	"time"
 
 	"gorm.io/gorm"
@@ -49,6 +50,7 @@ type Room struct {
 	ChildCapacity      *int                   `gorm:"default:0" json:"child_capacity"` // child ( 0 - 17 years old )
 	Size               int                    `json:"size"`
 	BedTypeId          *string                `gorm:"type:varchar(191)" json:"bed_type_id"`
+	BedType            *types.BedType         `gorm:"foreignKey:BedTypeId;references:Id;constraint:-" json:"bed_type,omitempty"`
 	Description        string                 `gorm:"type:text" json:"description"`
 	IsActive           bool                   `gorm:"default:true" json:"is_active"`
 	Status             RoomStatus             `gorm:"default:'active'" json:"status"`
@@ -72,15 +74,42 @@ func (RoomFacility) TableName() string {
 }
 
 type RoomPhoto struct {
-	Id        string    `gorm:"type:varchar(191);primaryKey" json:"id"`
-	RoomId    string    `gorm:"type:varchar(191);index;not null" json:"room_id"`
-	BedTypeId string    `gorm:"type:varchar(191);index" json:"bed_type_id"`
-	ImageUrl  string    `gorm:"type:text;not null" json:"image_url"`
-	IsPrimary bool      `gorm:"default:false" json:"is_primary"`
-	SortOrder int       `gorm:"default:0" json:"sort_order"`
-	CreatedAt time.Time `json:"created_at"`
+	Id        string         `gorm:"type:varchar(191);primaryKey" json:"id"`
+	RoomId    string         `gorm:"type:varchar(191);index;not null" json:"room_id"`
+	BedTypeId string         `gorm:"type:varchar(191);index" json:"bed_type_id"`
+	BedType   *types.BedType `gorm:"foreignKey:BedTypeId;references:Id;constraint:-" json:"bed_type,omitempty"`
+	ImageUrl  string         `gorm:"type:text;not null" json:"image_url"`
+	IsPrimary bool           `gorm:"default:false" json:"is_primary"`
+	SortOrder int            `gorm:"default:0" json:"sort_order"`
+	CreatedAt time.Time      `json:"created_at"`
 }
 
 func (RoomPhoto) TableName() string {
 	return "room_photos"
+}
+
+// MarshalJSON exposes preloaded Photos under both "photos" and "images" so
+// frontend clients expecting room.images receive every photo with its bed_type_id.
+func (r Room) MarshalJSON() ([]byte, error) {
+	type Alias Room
+	return json.Marshal(&struct {
+		Alias
+		Images []RoomPhoto `json:"images,omitempty"`
+	}{
+		Alias:  Alias(r),
+		Images: r.Photos,
+	})
+}
+
+// MarshalJSON includes "url" alongside "image_url" so frontend image uploaders
+// and detail galleries can render persisted room photos after reload.
+func (p RoomPhoto) MarshalJSON() ([]byte, error) {
+	type Alias RoomPhoto
+	return json.Marshal(&struct {
+		Alias
+		Url string `json:"url"`
+	}{
+		Alias: Alias(p),
+		Url:   p.ImageUrl,
+	})
 }

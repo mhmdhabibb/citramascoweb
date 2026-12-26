@@ -119,6 +119,24 @@ func (h *roomUnitHandler) UpdateStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Room status changed successfully"})
 }
 
+// ForceUpdateAllToVacantClean handles PATCH requests to reset all non-deleted
+// room units to the Vacant Clean status loaded from the room_status table.
+func (h *roomUnitHandler) ForceUpdateAllToVacantClean(c *gin.Context) {
+	affected, rs, err := h.service.ForceUpdateAllToVacantClean()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "All room units updated to Vacant Clean status",
+		"data": gin.H{
+			"updated_count": affected,
+			"room_status":   rs,
+		},
+	})
+}
+
 // Delete handles DELETE requests to remove the room unit identified by ":id".
 // Returns HTTP 200 on success or HTTP 400 on service error.
 func (h *roomUnitHandler) Delete(c *gin.Context) {

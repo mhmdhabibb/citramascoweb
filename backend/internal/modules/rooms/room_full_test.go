@@ -370,6 +370,27 @@ func TestRoomHandlersFullCoverage(t *testing.T) {
 	if updateResp.Data.Photos[0].BedTypeId != "bed-double" || updateResp.Data.Photos[1].BedTypeId != "bed-twin" {
 		t.Errorf("expected photo bed_type_ids [bed-double, bed-twin], got [%q, %q]", updateResp.Data.Photos[0].BedTypeId, updateResp.Data.Photos[1].BedTypeId)
 	}
+	var rawUpdateResp struct {
+		Data struct {
+			Images []struct {
+				BedTypeId string `json:"bed_type_id"`
+				ImageUrl  string `json:"image_url"`
+				Url       string `json:"url"`
+			} `json:"images"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &rawUpdateResp); err != nil {
+		t.Fatalf("unmarshal raw update response: %v", err)
+	}
+	if len(rawUpdateResp.Data.Images) != 2 {
+		t.Fatalf("expected 2 images in serialized response, got %d", len(rawUpdateResp.Data.Images))
+	}
+	if rawUpdateResp.Data.Images[0].Url == "" || rawUpdateResp.Data.Images[0].Url != rawUpdateResp.Data.Images[0].ImageUrl || rawUpdateResp.Data.Images[0].BedTypeId != "bed-double" {
+		t.Errorf("unexpected serialized images[0]: %+v", rawUpdateResp.Data.Images[0])
+	}
+	if rawUpdateResp.Data.Images[1].Url == "" || rawUpdateResp.Data.Images[1].Url != rawUpdateResp.Data.Images[1].ImageUrl || rawUpdateResp.Data.Images[1].BedTypeId != "bed-twin" {
+		t.Errorf("unexpected serialized images[1]: %+v", rawUpdateResp.Data.Images[1])
+	}
 
 	// UpdateStatus OK, bad JSON, invalid status
 	req = httptest.NewRequest(http.MethodPatch, "/rooms/status/r1", bytes.NewBufferString(`{"status":"dirty"}`))
@@ -608,9 +629,10 @@ func TestRoomRepository(t *testing.T) {
 		t.Fatalf("SyncFacilities failed: %v", err)
 	}
 	state.Reset()
-	state.QueueResult([]string{"id", "room_id", "image_url", "is_primary", "sort_order"}, [][]driver.Value{{"p1", "r1", "img.jpg", true, int64(0)}})
-	if photos, err := repo.GetPhotos("r1"); err != nil || len(photos) != 1 {
-		t.Fatalf("GetPhotos = (%v, %v), want 1", photos, err)
+	state.QueueResult([]string{"id", "room_id", "bed_type_id", "image_url", "is_primary", "sort_order"}, [][]driver.Value{{"p1", "r1", "bt1", "img.jpg", true, int64(0)}})
+	state.QueueResult([]string{"id", "name", "slug", "is_active"}, [][]driver.Value{{"bt1", "Double Bed", "double-bed", true}})
+	if photos, err := repo.GetPhotos("r1"); err != nil || len(photos) != 1 || photos[0].BedType == nil || photos[0].BedType.Name != "Double Bed" {
+		t.Fatalf("GetPhotos = (%+v, %v), want 1 photo with preloaded BedType 'Double Bed'", photos, err)
 	}
 	state.Reset()
 	if err := repo.AddPhotos("r1", nil); err != nil {

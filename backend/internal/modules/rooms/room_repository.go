@@ -53,17 +53,19 @@ func NewRoomRepository(db *gorm.DB) RoomRepositoryInterface {
 	return &roomRepo{db: db}
 }
 
-// basePreloads attaches standard room associations (Category, Type, RoomRate,
-// Facilities with nested Facility, and ordered Photos) to query q.
+// basePreloads attaches standard room associations (Category, Type, BedType,
+// RoomRate, Facilities with nested Facility, and ordered Photos with BedType) to query q.
 func (r *roomRepo) basePreloads(q *gorm.DB) *gorm.DB {
 	return q.Preload("Category").
 		Preload("Type").
+		Preload("BedType").
 		Preload("RoomRate").
 		Preload("Facilities").
 		Preload("Facilities.Facility").
 		Preload("Photos", func(db *gorm.DB) *gorm.DB {
 			return db.Order("sort_order asc, created_at asc")
-		})
+		}).
+		Preload("Photos.BedType")
 }
 
 // GetAll returns all rooms with their standard associations preloaded.
@@ -88,7 +90,7 @@ func (r *roomRepo) GetById(id string) (*Room, error) {
 
 // Create inserts a new room row while omitting association fields.
 func (r *roomRepo) Create(room *Room) error {
-	return r.db.Omit("Category", "Type", "RoomRate", "Facilities", "Photos").Create(room).Error
+	return r.db.Omit("Category", "Type", "BedType", "RoomRate", "Facilities", "Photos").Create(room).Error
 }
 
 // Update updates all scalar columns of the room matching id, excluding
@@ -97,7 +99,7 @@ func (r *roomRepo) Update(room *Room, id string) error {
 	return r.db.Model(&Room{}).
 		Where("id = ?", id).
 		Select("*").
-		Omit("Id", "CreatedAt", "DeletedAt", "Category", "Type", "RoomRate", "Facilities", "Photos").
+		Omit("Id", "CreatedAt", "DeletedAt", "Category", "Type", "BedType", "RoomRate", "Facilities", "Photos").
 		Updates(room).Error
 }
 
@@ -351,10 +353,11 @@ func (r *roomRepo) SyncFacilities(roomId string, facilityIds []string) error {
 	})
 }
 
-// GetPhotos returns all photos for roomId ordered by sort_order and created_at.
+// GetPhotos returns all photos for roomId ordered by sort_order and created_at
+// with each photo's BedType preloaded.
 func (r *roomRepo) GetPhotos(roomId string) ([]RoomPhoto, error) {
 	var photos []RoomPhoto
-	err := r.db.Where("room_id = ?", roomId).Order("sort_order asc, created_at asc").Find(&photos).Error
+	err := r.db.Preload("BedType").Where("room_id = ?", roomId).Order("sort_order asc, created_at asc").Find(&photos).Error
 	return photos, err
 }
 
@@ -366,7 +369,7 @@ func (r *roomRepo) AddPhotos(roomId string, photos []RoomPhoto) error {
 	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		for i := range photos {
-			if err := tx.Create(&photos[i]).Error; err != nil {
+			if err := tx.Omit("BedType").Create(&photos[i]).Error; err != nil {
 				return err
 			}
 		}

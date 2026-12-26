@@ -3,6 +3,7 @@ package unit
 import (
 	"citramascoweb-backend/internal/dto"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,7 @@ type RoomUnitServiceInterface interface {
 	Create(req *dto.CreateRoomUnitRequest) error
 	Update(id string, req *dto.UpdateRoomUnitRequest) error
 	UpdateStatus(id string, status string) error
+	ForceUpdateAllToVacantClean() (int64, *RoomStatus, error)
 	Delete(id string) error
 
 	// RoomStatus operations
@@ -68,8 +70,90 @@ func (s *roomUnitService) GetNextAvailableUnit(roomId string) (*RoomUnit, error)
 	return s.repo.GetNextAvailableUnit(roomId)
 }
 
-// Create validates required fields, checks room number uniqueness, normalizes
-// status (defaulting to VC or resolving from RoomStatusId), and persists the unit.
+func normalizeStatusKey(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.ReplaceAll(s, " ", "")
+	s = strings.ReplaceAll(s, "_", "")
+	s = strings.ReplaceAll(s, "-", "")
+	return s
+}
+
+// resolveVacantCleanStatus fetches the "Vacant Clean" record from the room_status
+// database table (matching by name "Vacant Clean" first, then code "VC", preferring
+// active entries) instead of hardcoding a status value.
+func (s *roomUnitService) resolveVacantCleanStatus() (*RoomStatus, error) {
+	statuses, err := s.repo.GetAllStatuses()
+	if err != nil {
+		return nil, err
+	}
+	var fallback *RoomStatus
+	for i := range statuses {
+		if normalizeStatusKey(statuses[i].Name) == "vacantclean" {
+			if statuses[i].IsActive {
+				cp := statuses[i]
+				return &cp, nil
+			}
+			if fallback == nil {
+				cp := statuses[i]
+				fallback = &cp
+			}
+		}
+	}
+	if fallback != nil {
+		return fallback, nil
+	}
+	for i := range statuses {
+		if strings.EqualFold(strings.TrimSpace(statuses[i].Code), StatusVacantClean) {
+			if statuses[i].IsActive {
+				cp := statuses[i]
+				return &cp, nil
+			}
+			if fallback == nil {
+				cp := statuses[i]
+				fallback = &cp
+			}
+		}
+	}
+	if fallback != nil {
+		return fallback, nil
+	}
+	return nil, errors.New("room status 'Vacant Clean' tidak ditemukan di database")
+}
+
+// resolveStatusFromDB resolves a status code, name, or alias against the
+// room_status records stored in the database.
+func (s *roomUnitService) resolveStatusFromDB(input string) (*RoomStatus, error) {
+	trimmed := strings.TrimSpace(input)
+	if trimmed == "" || strings.EqualFold(trimmed, "available") {
+		return s.resolveVacantCleanStatus()
+	}
+
+	statuses, err := s.repo.GetAllStatuses()
+	if err != nil {
+		return nil, err
+	}
+	inputKey := normalizeStatusKey(trimmed)
+	for i := range statuses {
+		if strings.EqualFold(strings.TrimSpace(statuses[i].Code), trimmed) ||
+			normalizeStatusKey(statuses[i].Name) == inputKey {
+			cp := statuses[i]
+			return &cp, nil
+		}
+	}
+	if code, ok := NormalizeStatusInput(trimmed); ok && code != StatusReserved {
+		for i := range statuses {
+			if strings.EqualFold(strings.TrimSpace(statuses[i].Code), code) {
+				cp := statuses[i]
+				return &cp, nil
+			}
+		}
+	}
+	return nil, errors.New("status tidak ditemukan di database room_status")
+}
+
+// Create validates required fields, checks room number uniqueness, resolves the
+// unit's room_status from the database (defaulting to the DB's Vacant Clean
+// record when no status is specified), and persists the unit.
 func (s *roomUnitService) Create(req *dto.CreateRoomUnitRequest) error {
 	if req.RoomNumber == "" {
 		return errors.New("nomor kamar wajib diisi")
@@ -87,30 +171,35 @@ func (s *roomUnitService) Create(req *dto.CreateRoomUnitRequest) error {
 		return errors.New("room number is already in use")
 	}
 
-	status := StatusVacantClean // default: Vacant Clean (VC)
-	if req.Status != "" {
-		if !IsRoomStatusInput(req.Status) {
-			return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+	var resolvedStatus *RoomStatus
+	if req.RoomStatusId != nil && strings.TrimSpace(*req.RoomStatusId) != "" {
+		roomStat, err := s.repo.GetStatusById(strings.TrimSpace(*req.RoomStatusId))
+		if err != nil || roomStat == nil {
+			return errors.New("room status tidak ditemukan di database")
 		}
-		dbStatus, _, ok := CanonicalStatusAndCode(req.Status)
-		if !ok {
-			return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+		resolvedStatus = roomStat
+	} else if strings.TrimSpace(req.Status) != "" {
+		roomStat, err := s.resolveStatusFromDB(req.Status)
+		if err != nil {
+			return err
 		}
-		status = dbStatus
-	}
-	if req.RoomStatusId != nil && *req.RoomStatusId != "" {
-		if roomStat, err := s.repo.GetStatusById(*req.RoomStatusId); err == nil && roomStat != nil {
-			status = roomStat.Code
+		resolvedStatus = roomStat
+	} else {
+		roomStat, err := s.resolveVacantCleanStatus()
+		if err != nil {
+			return err
 		}
+		resolvedStatus = roomStat
 	}
 
+	roomStatusId := resolvedStatus.Id
 	newUnit := &RoomUnit{
 		Id:           uuid.New().String(),
 		RoomNumber:   req.RoomNumber,
 		RoomId:       req.RoomId,
 		FloorId:      req.FloorId,
-		RoomStatusId: req.RoomStatusId,
-		Status:       status,
+		RoomStatusId: &roomStatusId,
+		Status:       resolvedStatus.Code,
 		CreatedAt:    time.Now(),
 		UpdatedAt:    time.Now(),
 	}
@@ -141,22 +230,29 @@ func (s *roomUnitService) Update(id string, req *dto.UpdateRoomUnitRequest) erro
 	if req.FloorId != "" {
 		existing.FloorId = req.FloorId
 	}
-	if req.Status != "" {
-		if !IsRoomStatusInput(req.Status) {
-			return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+	if req.RoomStatusId != nil && strings.TrimSpace(*req.RoomStatusId) != "" {
+		roomStat, err := s.repo.GetStatusById(strings.TrimSpace(*req.RoomStatusId))
+		if err != nil || roomStat == nil {
+			return errors.New("room status tidak ditemukan di database")
 		}
-		dbStatus, _, ok := CanonicalStatusAndCode(req.Status)
-		if !ok {
-			return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+		rsId := roomStat.Id
+		existing.RoomStatusId = &rsId
+		existing.Status = roomStat.Code
+	} else if req.Status != "" {
+		if rs, err := s.resolveStatusFromDB(req.Status); err == nil && rs != nil {
+			rsId := rs.Id
+			existing.RoomStatusId = &rsId
+			existing.Status = rs.Code
+		} else {
+			if !IsRoomStatusInput(req.Status) {
+				return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+			}
+			dbStatus, _, ok := CanonicalStatusAndCode(req.Status)
+			if !ok {
+				return errors.New("status tidak valid (harus: VC, VD, OC, OD, OOO, OOS, DND, SO atau nama status)")
+			}
+			existing.Status = dbStatus
 		}
-		existing.Status = dbStatus
-	} else if req.RoomStatusId != nil && *req.RoomStatusId != "" {
-		if roomStat, err := s.repo.GetStatusById(*req.RoomStatusId); err == nil && roomStat != nil {
-			existing.Status = roomStat.Code
-		}
-	}
-	if req.RoomStatusId != nil {
-		existing.RoomStatusId = req.RoomStatusId
 	}
 	existing.UpdatedAt = time.Now()
 
@@ -186,6 +282,20 @@ func (s *roomUnitService) UpdateStatus(id string, status string) error {
 	}
 
 	return s.repo.UpdateStatus(id, dbStatus)
+}
+
+// ForceUpdateAllToVacantClean resolves the Vacant Clean record from the
+// room_status table and forces all non-deleted room units to use it.
+func (s *roomUnitService) ForceUpdateAllToVacantClean() (int64, *RoomStatus, error) {
+	vc, err := s.resolveVacantCleanStatus()
+	if err != nil {
+		return 0, nil, err
+	}
+	affected, err := s.repo.ForceUpdateAllStatus(vc.Id, vc.Code)
+	if err != nil {
+		return 0, nil, err
+	}
+	return affected, vc, nil
 }
 
 // Delete verifies the room unit matching id exists before deleting it.

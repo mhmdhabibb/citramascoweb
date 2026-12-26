@@ -148,6 +148,20 @@ func (m *mockRoomUnitRepo) UpdateRoomStatusId(id string, statusId *string) error
 	return nil
 }
 
+func (m *mockRoomUnitRepo) ForceUpdateAllStatus(statusId string, statusCode string) (int64, error) {
+	if m.updateErr != nil {
+		return 0, m.updateErr
+	}
+	var count int64
+	for _, u := range m.units {
+		idCopy := statusId
+		u.RoomStatusId = &idCopy
+		u.Status = statusCode
+		count++
+	}
+	return count, nil
+}
+
 func (m *mockRoomUnitRepo) Delete(id string) error {
 	if m.deleteErr != nil {
 		return m.deleteErr
@@ -222,6 +236,7 @@ func setupUnitRouter(h *roomUnitHandler) *gin.Engine {
 	r.POST("/units", h.Create)
 	r.PUT("/units/:id", h.Update)
 	r.PATCH("/units/:id/status", h.UpdateStatus)
+	r.PATCH("/units/status/vacant-clean", h.ForceUpdateAllToVacantClean)
 	r.DELETE("/units/:id", h.Delete)
 
 	r.GET("/statuses", h.GetAllStatuses)
@@ -235,7 +250,9 @@ func setupUnitRouter(h *roomUnitHandler) *gin.Engine {
 func TestRoomUnitService(t *testing.T) {
 	repo := newMockRoomUnitRepo()
 	rsId := "rs-vd"
+	vcId := "rs-vc"
 	repo.statuses[rsId] = &RoomStatus{Id: rsId, Code: "VD", Name: "Vacant Dirty", IsActive: true}
+	repo.statuses[vcId] = &RoomStatus{Id: vcId, Code: "VC", Name: "Vacant Clean", IsActive: true}
 	svc := NewRoomUnitService(repo)
 
 	// Validation errors
@@ -324,6 +341,77 @@ func TestRoomUnitService(t *testing.T) {
 	}
 	if err := svc.Delete(u1); err != nil {
 		t.Fatalf("Delete failed: %v", err)
+	}
+}
+
+func TestRoomUnitCreateDefaultVacantCleanFromDB(t *testing.T) {
+	// 1. Uses DB record (custom code "VCL" for "Vacant Clean") instead of hardcoded "VC"
+	repo := newMockRoomUnitRepo()
+	repo.statuses["db-vc-id"] = &RoomStatus{Id: "db-vc-id", Code: "VCL", Name: "Vacant Clean", IsActive: true}
+	svc := NewRoomUnitService(repo)
+
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "301", RoomId: "r1", FloorId: "f1"}); err != nil {
+		t.Fatalf("Create default Vacant Clean failed: %v", err)
+	}
+	u301, err := repo.GetByRoomNumber("301")
+	if err != nil {
+		t.Fatalf("GetByRoomNumber(301) failed: %v", err)
+	}
+	if u301.RoomStatusId == nil || *u301.RoomStatusId != "db-vc-id" {
+		t.Errorf("expected RoomStatusId 'db-vc-id' from DB, got %v", u301.RoomStatusId)
+	}
+	if u301.Status != "VCL" {
+		t.Errorf("expected Status 'VCL' from DB, got %q", u301.Status)
+	}
+
+	// 2. Legacy "available" fallback also resolves DB Vacant Clean record
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "302", RoomId: "r1", FloorId: "f1", Status: "available"}); err != nil {
+		t.Fatalf("Create with legacy 'available' failed: %v", err)
+	}
+	u302, err := repo.GetByRoomNumber("302")
+	if err != nil {
+		t.Fatalf("GetByRoomNumber(302) failed: %v", err)
+	}
+	if u302.RoomStatusId == nil || *u302.RoomStatusId != "db-vc-id" || u302.Status != "VCL" {
+		t.Errorf("expected RoomStatusId='db-vc-id' and Status='VCL', got (%v, %q)", u302.RoomStatusId, u302.Status)
+	}
+
+	// 3. Fails if Vacant Clean does not exist in database (no hardcoded fallback)
+	emptyRepo := newMockRoomUnitRepo()
+	emptySvc := NewRoomUnitService(emptyRepo)
+	if err := emptySvc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "303", RoomId: "r1", FloorId: "f1"}); err == nil {
+		t.Error("expected error when Vacant Clean is missing from room_status DB table")
+	}
+}
+
+func TestForceUpdateAllToVacantClean(t *testing.T) {
+	repo := newMockRoomUnitRepo()
+	repo.statuses["db-vc-id"] = &RoomStatus{Id: "db-vc-id", Code: "VCL", Name: "Vacant Clean", IsActive: true}
+	repo.units["u1"] = &RoomUnit{Id: "u1", RoomNumber: "101", Status: "VD"}
+	repo.units["u2"] = &RoomUnit{Id: "u2", RoomNumber: "102", Status: "OC"}
+	repo.units["u3"] = &RoomUnit{Id: "u3", RoomNumber: "103", Status: "OOO"}
+	svc := NewRoomUnitService(repo)
+
+	count, rs, err := svc.ForceUpdateAllToVacantClean()
+	if err != nil {
+		t.Fatalf("ForceUpdateAllToVacantClean failed: %v", err)
+	}
+	if count != 3 {
+		t.Errorf("expected 3 updated units, got %d", count)
+	}
+	if rs == nil || rs.Id != "db-vc-id" || rs.Code != "VCL" {
+		t.Errorf("unexpected resolved room status: %+v", rs)
+	}
+	for id, u := range repo.units {
+		if u.RoomStatusId == nil || *u.RoomStatusId != "db-vc-id" || u.Status != "VCL" {
+			t.Errorf("unit %s not updated to DB Vacant Clean: (%v, %q)", id, u.RoomStatusId, u.Status)
+		}
+	}
+
+	// Fails when Vacant Clean status is absent in DB
+	emptySvc := NewRoomUnitService(newMockRoomUnitRepo())
+	if _, _, err := emptySvc.ForceUpdateAllToVacantClean(); err == nil {
+		t.Error("expected error when Vacant Clean is missing from room_status DB table")
 	}
 }
 
@@ -510,6 +598,13 @@ func TestRoomUnitHandler(t *testing.T) {
 		t.Errorf("UpdateStatus invalid got %d, want 400", w.Code)
 	}
 
+	// ForceUpdateAllToVacantClean OK
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPatch, "/units/status/vacant-clean", nil))
+	if w.Code != http.StatusOK {
+		t.Errorf("ForceUpdateAllToVacantClean got %d, want 200: %s", w.Code, w.Body.String())
+	}
+
 	// Delete OK & error
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/units/missing", nil))
@@ -685,6 +780,9 @@ func TestRoomUnitRepository(t *testing.T) {
 	}
 	if err := repo.UpdateRoomStatusId("u2", &rsId); err != nil {
 		t.Fatalf("UpdateRoomStatusId failed: %v", err)
+	}
+	if _, err := repo.ForceUpdateAllStatus(rsId, "VC"); err != nil {
+		t.Fatalf("ForceUpdateAllStatus failed: %v", err)
 	}
 	if err := repo.Delete("u2"); err != nil {
 		t.Fatalf("Delete failed: %v", err)

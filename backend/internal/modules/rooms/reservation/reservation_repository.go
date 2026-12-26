@@ -104,12 +104,14 @@ func (r *reservationRepo) basePreloads(q *gorm.DB) *gorm.DB {
 		Preload("Room").
 		Preload("Room.Category").
 		Preload("Room.Type").
+		Preload("Room.BedType").
 		Preload("Room.RoomRate").
 		Preload("Room.Facilities").
 		Preload("Room.Facilities.Facility").
 		Preload("Room.Photos", func(db *gorm.DB) *gorm.DB {
 			return db.Order("sort_order asc, created_at asc")
 		}).
+		Preload("Room.Photos.BedType").
 		Preload("RoomUnit").
 		Preload("RoomUnit.Floor").
 		Preload("RoomUnit.RoomStatus").
