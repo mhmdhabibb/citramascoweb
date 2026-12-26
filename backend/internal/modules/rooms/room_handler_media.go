@@ -183,25 +183,47 @@ func (h *roomHandler) GetPhotos(c *gin.Context) {
 }
 
 // AddPhotos handles POST requests to attach photos to the room identified by ":id"
-// from multipart uploads or a JSON dto.AddRoomPhotoRequest body.
-// Returns HTTP 201 on success or HTTP 400 if no photos are provided or upload fails.
+// from multipart uploads or a JSON dto.AddRoomPhotoRequest body. Requires bed_type_id
+// to be selected before uploading images.
+// Returns HTTP 201 on success or HTTP 400 if bed_type_id/photos are missing or upload fails.
 func (h *roomHandler) AddPhotos(c *gin.Context) {
-	urls, err := h.uploadMultipartPhotos(c)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-		return
-	}
-	if len(urls) == 0 {
+	bedTypeId := strings.TrimSpace(c.Query("bed_type_id"))
+	var urls []string
+
+	if strings.HasPrefix(c.ContentType(), "multipart/form-data") {
+		if v := strings.TrimSpace(c.PostForm("bed_type_id")); v != "" {
+			bedTypeId = v
+		}
+		if bedTypeId == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "bed_type_id is required before uploading room images"})
+			return
+		}
+		var err error
+		urls, err = h.uploadMultipartPhotos(c)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+	} else {
 		var req dto.AddRoomPhotoRequest
-		if err := c.ShouldBindJSON(&req); err == nil && req.ImageUrl != "" {
-			urls = append(urls, req.ImageUrl)
+		if err := c.ShouldBindJSON(&req); err == nil {
+			if v := strings.TrimSpace(req.BedTypeId); v != "" {
+				bedTypeId = v
+			}
+			if req.ImageUrl != "" {
+				urls = append(urls, req.ImageUrl)
+			}
+		}
+		if bedTypeId == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "bed_type_id is required before uploading room images"})
+			return
 		}
 	}
 	if len(urls) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "No photos provided"})
 		return
 	}
-	data, err := h.roomService.AddPhotos(c.Param("id"), urls)
+	data, err := h.roomService.AddPhotosWithBedType(c.Param("id"), urls, bedTypeId)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return

@@ -1,10 +1,67 @@
 package facility
 
 import (
+	"fmt"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+// saveFacilityIcon saves an uploaded icon file from the "icon", "file", or "image"
+// multipart form field into ./uploads/facilities and returns its public URL.
+// Returns "", nil when no file is uploaded.
+func (h *FacilityHandler) saveFacilityIcon(c *gin.Context) (string, error) {
+	form, err := c.MultipartForm()
+	if err != nil || form == nil || form.File == nil {
+		return "", nil
+	}
+	for _, key := range []string{"icon", "file", "image"} {
+		files, ok := form.File[key]
+		if !ok || len(files) == 0 {
+			continue
+		}
+		hdr := files[0]
+		safeBase := strings.ReplaceAll(filepath.Base(hdr.Filename), " ", "_")
+		uniqueName := fmt.Sprintf("facility_%d_%s", time.Now().UnixNano(), safeBase)
+
+		uploadDir := filepath.Join("uploads", "facilities")
+		if err := os.MkdirAll(uploadDir, 0755); err != nil {
+			return "", err
+		}
+		dstPath := filepath.Join(uploadDir, uniqueName)
+
+		src, err := hdr.Open()
+		if err != nil {
+			return "", err
+		}
+		defer src.Close()
+
+		dst, err := os.Create(dstPath)
+		if err != nil {
+			return "", err
+		}
+		defer dst.Close()
+
+		if _, err := io.Copy(dst, src); err != nil {
+			return "", err
+		}
+
+		scheme := "http"
+		if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+			scheme = "https"
+		}
+		if c.Request.Host != "" {
+			return fmt.Sprintf("%s://%s/uploads/facilities/%s", scheme, c.Request.Host, uniqueName), nil
+		}
+		return "/uploads/facilities/" + uniqueName, nil
+	}
+	return "", nil
+}
 
 type FacilityHandler struct {
 	service FacilityService
@@ -37,13 +94,27 @@ func (h *FacilityHandler) GetFacilityById(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
-// CreateFacility handles POST requests to create a facility from a JSON
-// CreateFacilityRequest, returning 201 on success or 400 on error.
+// CreateFacility handles POST requests to create a facility from either a JSON
+// CreateFacilityRequest or multipart/form-data (with optional icon file upload
+// under "icon", "file", or "image"), returning 201 on success or 400 on error.
 func (h *FacilityHandler) CreateFacility(c *gin.Context) {
 	var req CreateFacilityRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-		return
+	if strings.HasPrefix(c.ContentType(), "multipart/form-data") {
+		req.Name = strings.TrimSpace(c.PostForm("name"))
+		req.Icon = strings.TrimSpace(c.PostForm("icon"))
+		iconURL, err := h.saveFacilityIcon(c)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		if iconURL != "" {
+			req.Icon = iconURL
+		}
+	} else {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+			return
+		}
 	}
 	data, err := h.service.CreateFacility(&req)
 	if err != nil {
@@ -54,13 +125,27 @@ func (h *FacilityHandler) CreateFacility(c *gin.Context) {
 }
 
 // UpdateFacility handles PUT/PATCH requests to update the facility identified by
-// path parameter "id" using a JSON UpdateFacilityRequest, returning 200 or 400.
+// path parameter "id" using either JSON UpdateFacilityRequest or multipart/form-data
+// (with optional icon file upload under "icon", "file", or "image"), returning 200 or 400.
 func (h *FacilityHandler) UpdateFacility(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateFacilityRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-		return
+	if strings.HasPrefix(c.ContentType(), "multipart/form-data") {
+		req.Name = strings.TrimSpace(c.PostForm("name"))
+		req.Icon = strings.TrimSpace(c.PostForm("icon"))
+		iconURL, err := h.saveFacilityIcon(c)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		if iconURL != "" {
+			req.Icon = iconURL
+		}
+	} else {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+			return
+		}
 	}
 	data, err := h.service.UpdateFacility(id, &req)
 	if err != nil {

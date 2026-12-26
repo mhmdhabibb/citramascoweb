@@ -74,6 +74,7 @@ func (RoomFacility) TableName() string {
 type RoomPhoto struct {
 	Id        string    `gorm:"type:varchar(191);primaryKey" json:"id"`
 	RoomId    string    `gorm:"type:varchar(191);index;not null" json:"room_id"`
+	BedTypeId string    `gorm:"type:varchar(191);index" json:"bed_type_id"`
 	ImageUrl  string    `gorm:"type:text;not null" json:"image_url"`
 	IsPrimary bool      `gorm:"default:false" json:"is_primary"`
 	SortOrder int       `gorm:"default:0" json:"sort_order"`

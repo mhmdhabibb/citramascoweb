@@ -1,8 +1,10 @@
 package rooms
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -31,6 +33,21 @@ func (s *roomService) GetPhotos(roomId string) ([]RoomPhoto, error) {
 // AddPhotos verifies that roomId exists, enforces MaxRoomPhotos against the
 // existing photo count, saves the new photos, and returns the updated list.
 func (s *roomService) AddPhotos(roomId string, urls []string) ([]RoomPhoto, error) {
+	return s.addPhotos(roomId, urls, "")
+}
+
+// AddPhotosWithBedType verifies that bedTypeId is provided and roomId exists,
+// enforces MaxRoomPhotos against the existing photo count, saves the new photos
+// tagged with bedTypeId, and returns the updated list.
+func (s *roomService) AddPhotosWithBedType(roomId string, urls []string, bedTypeId string) ([]RoomPhoto, error) {
+	trimmed := strings.TrimSpace(bedTypeId)
+	if trimmed == "" {
+		return nil, errors.New("bed_type_id is required before uploading room images")
+	}
+	return s.addPhotos(roomId, urls, trimmed)
+}
+
+func (s *roomService) addPhotos(roomId string, urls []string, bedTypeId string) ([]RoomPhoto, error) {
 	if _, err := s.roomRepo.GetById(roomId); err != nil {
 		return nil, err
 	}
@@ -43,6 +60,11 @@ func (s *roomService) AddPhotos(roomId string, urls []string) ([]RoomPhoto, erro
 		return nil, fmt.Errorf("maximum %d room photos allowed (currently %d)", MaxRoomPhotos, len(existing))
 	}
 	toAdd := buildRoomPhotos(roomId, cleanUrls, len(existing), time.Now())
+	if bedTypeId != "" {
+		for i := range toAdd {
+			toAdd[i].BedTypeId = bedTypeId
+		}
+	}
 	if err := s.roomRepo.AddPhotos(roomId, toAdd); err != nil {
 		return nil, err
 	}

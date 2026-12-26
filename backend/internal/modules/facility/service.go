@@ -61,15 +61,19 @@ func (s *facilityService) CreateFacility(req *CreateFacilityRequest) (*Facility,
 	return entity, nil
 }
 
-// UpdateFacility loads the facility by id, updates its name, icon, and updated_at timestamp,
-// saves it, and returns the updated entity.
+// UpdateFacility loads the facility by id, updates its non-empty name/icon fields
+// and updated_at timestamp, saves it, and returns the updated entity.
 func (s *facilityService) UpdateFacility(id string, req *UpdateFacilityRequest) (*Facility, error) {
 	entity, err := s.repo.FindFacilityById(id)
 	if err != nil {
 		return nil, err
 	}
-	entity.Name = req.Name
-	entity.Icon = req.Icon
+	if req.Name != "" {
+		entity.Name = req.Name
+	}
+	if req.Icon != "" {
+		entity.Icon = req.Icon
+	}
 	entity.UpdatedAt = time.Now()
 	if err := s.repo.UpdateFacility(entity); err != nil {
 		return nil, err

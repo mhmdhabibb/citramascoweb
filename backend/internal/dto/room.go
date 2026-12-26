@@ -49,6 +49,7 @@ type SyncRoomFacilitiesRequest struct {
 }
 
 type AddRoomPhotoRequest struct {
+	BedTypeId string `json:"bed_type_id" form:"bed_type_id"`
 	ImageUrl  string `json:"image_url"`
 	IsPrimary bool   `json:"is_primary"`
 }

@@ -338,7 +338,7 @@ func TestRoomHandlersFullCoverage(t *testing.T) {
 		t.Errorf("PUT facilities bad json got %d, want 400", w.Code)
 	}
 
-	// Photos handlers (JSON + multipart + empty)
+	// Photos handlers (JSON + missing bed_type_id + multipart + empty)
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/rooms/r1/photos", nil))
 	if w.Code != http.StatusOK {
@@ -348,8 +348,15 @@ func TestRoomHandlersFullCoverage(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("POST photos json without bed_type_id got %d, want 400", w.Code)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/rooms/r1/photos", bytes.NewBufferString(`{"bed_type_id":"bed-king","image_url":"https://example.com/a.jpg"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
 	if w.Code != http.StatusCreated {
-		t.Errorf("POST photos json got %d, want 201", w.Code)
+		t.Errorf("POST photos json got %d, want 201: %s", w.Code, w.Body.String())
 	}
 	req = httptest.NewRequest(http.MethodPost, "/rooms/r1/photos", bytes.NewBufferString(`{}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -359,9 +366,24 @@ func TestRoomHandlersFullCoverage(t *testing.T) {
 		t.Errorf("POST photos empty got %d, want 400", w.Code)
 	}
 
-	// Multipart upload via AddPhotos
+	// Multipart upload via AddPhotos (missing bed_type_id -> 400)
+	var mbNoBed bytes.Buffer
+	mwNoBed := multipart.NewWriter(&mbNoBed)
+	fwNoBed, _ := mwNoBed.CreateFormFile("photos", "photo_nobed.png")
+	_, _ = fwNoBed.Write([]byte("png-data"))
+	_ = mwNoBed.Close()
+	req = httptest.NewRequest(http.MethodPost, "/rooms/r1/photos", &mbNoBed)
+	req.Header.Set("Content-Type", mwNoBed.FormDataContentType())
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("POST photos multipart without bed_type_id got %d, want 400", w.Code)
+	}
+
+	// Multipart upload via AddPhotos with bed_type_id -> 201
 	var mb bytes.Buffer
 	mw := multipart.NewWriter(&mb)
+	_ = mw.WriteField("bed_type_id", "bed-king")
 	fw, _ := mw.CreateFormFile("photos", "photo1.png")
 	_, _ = fw.Write([]byte("png-data"))
 	_ = mw.Close()

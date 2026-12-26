@@ -5,8 +5,10 @@ import (
 	"citramascoweb-backend/internal/testutil"
 	"database/sql/driver"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -243,5 +245,68 @@ func TestFacilityRepository(t *testing.T) {
 	}
 	if err := repo.SetPrimaryImage("rt1", "img1"); err == nil {
 		t.Fatal("expected db error")
+	}
+}
+
+func TestFacilityMultipartIconUpload(t *testing.T) {
+	var saved *Facility
+	repo := &mockFacilityRepo{
+		createFacilityFn: func(e *Facility) error {
+			saved = e
+			return nil
+		},
+		findFacilityByIdFn: func(id string) (*Facility, error) {
+			if saved == nil || saved.Id != id {
+				return nil, errors.New("not found")
+			}
+			return saved, nil
+		},
+		updateFacilityFn: func(e *Facility) error {
+			saved = e
+			return nil
+		},
+	}
+	svc := NewFacilityService(repo)
+	h := NewFacilityHandler(svc)
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.POST("/facilities", h.CreateFacility)
+	r.PUT("/facilities/:id", h.UpdateFacility)
+
+	// Create with uploaded icon file
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("name", "Swimming Pool")
+	fw, _ := mw.CreateFormFile("icon", "pool.svg")
+	_, _ = fw.Write([]byte("<svg></svg>"))
+	_ = mw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/facilities", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("CreateFacility multipart expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	if saved == nil || saved.Name != "Swimming Pool" || !strings.Contains(saved.Icon, "/uploads/facilities/facility_") {
+		t.Fatalf("unexpected saved facility: %+v", saved)
+	}
+
+	// Update icon only preserves existing name
+	var buf2 bytes.Buffer
+	mw2 := multipart.NewWriter(&buf2)
+	fw2, _ := mw2.CreateFormFile("icon", "pool2.svg")
+	_, _ = fw2.Write([]byte("<svg id='2'></svg>"))
+	_ = mw2.Close()
+
+	req2 := httptest.NewRequest(http.MethodPut, "/facilities/"+saved.Id, &buf2)
+	req2.Header.Set("Content-Type", mw2.FormDataContentType())
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("UpdateFacility multipart expected 200, got %d: %s", w2.Code, w2.Body.String())
+	}
+	if saved.Name != "Swimming Pool" || !strings.Contains(saved.Icon, "pool2.svg") {
+		t.Fatalf("expected name preserved and icon updated, got %+v", saved)
 	}
 }
