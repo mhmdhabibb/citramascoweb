@@ -72,11 +72,26 @@ func collectPhotoUrls(primary string, extra []string) []string {
 // buildRoomPhotos constructs RoomPhoto entities for roomId starting at sort
 // order existingCount, marking the first photo primary when existingCount is 0.
 func buildRoomPhotos(roomId string, urls []string, existingCount int, now time.Time) []RoomPhoto {
+	return buildRoomPhotosWithBedTypes(roomId, urls, nil, "", existingCount, now)
+}
+
+// buildRoomPhotosWithBedTypes constructs RoomPhoto entities with per-photo
+// bed_type_id values, falling back to fallbackBedTypeId when an entry is empty.
+func buildRoomPhotosWithBedTypes(roomId string, urls []string, bedTypeIds []string, fallbackBedTypeId string, existingCount int, now time.Time) []RoomPhoto {
+	fallback := strings.TrimSpace(fallbackBedTypeId)
 	photos := make([]RoomPhoto, 0, len(urls))
 	for i, u := range urls {
+		bt := ""
+		if i < len(bedTypeIds) {
+			bt = strings.TrimSpace(bedTypeIds[i])
+		}
+		if bt == "" {
+			bt = fallback
+		}
 		photos = append(photos, RoomPhoto{
 			Id:        uuid.New().String(),
 			RoomId:    roomId,
+			BedTypeId: bt,
 			ImageUrl:  u,
 			IsPrimary: existingCount == 0 && i == 0,
 			SortOrder: existingCount + i,
@@ -84,6 +99,13 @@ func buildRoomPhotos(roomId string, urls []string, existingCount int, now time.T
 		})
 	}
 	return photos
+}
+
+func resolvePhotoBedTypeList(imageBedTypeIds, photoBedTypeIds []string) []string {
+	if len(imageBedTypeIds) > 0 {
+		return imageBedTypeIds
+	}
+	return photoBedTypeIds
 }
 
 // Store validates req, resolves pricing from RoomRate when provided, generates
@@ -163,6 +185,14 @@ func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 		primaryImg = photoUrls[0]
 	}
 
+	var bedTypeId *string
+	fallbackBedTypeId := ""
+	if req.BedTypeId != nil && strings.TrimSpace(*req.BedTypeId) != "" {
+		v := strings.TrimSpace(*req.BedTypeId)
+		bedTypeId = &v
+		fallbackBedTypeId = v
+	}
+
 	roomId := uuid.New().String()
 	newRoom := &Room{
 		Id:              roomId,
@@ -181,6 +211,7 @@ func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 		AdultCapacity:   adultCap,
 		ChildCapacity:   &childCapVal,
 		Size:            req.Size,
+		BedTypeId:       bedTypeId,
 		Description:     req.Description,
 		Image:           primaryImg,
 		IsActive:        status != RoomStatusInactive,
@@ -198,7 +229,8 @@ func (s *roomService) Store(req *dto.CreateRoomRequest) (*Room, error) {
 		}
 	}
 	if len(photoUrls) > 0 {
-		photos := buildRoomPhotos(roomId, photoUrls, 0, now)
+		photoBedTypes := resolvePhotoBedTypeList(req.ImageBedTypeIds, req.PhotoBedTypeIds)
+		photos := buildRoomPhotosWithBedTypes(roomId, photoUrls, photoBedTypes, fallbackBedTypeId, 0, now)
 		if err := s.roomRepo.AddPhotos(roomId, photos); err != nil {
 			return nil, err
 		}
@@ -271,6 +303,14 @@ func (s *roomService) Update(id string, req *dto.UpdateRoomRequest) (*Room, erro
 	if req.Size > 0 {
 		room.Size = req.Size
 	}
+	fallbackBedTypeId := ""
+	if req.BedTypeId != nil && strings.TrimSpace(*req.BedTypeId) != "" {
+		v := strings.TrimSpace(*req.BedTypeId)
+		room.BedTypeId = &v
+		fallbackBedTypeId = v
+	} else if room.BedTypeId != nil {
+		fallbackBedTypeId = strings.TrimSpace(*room.BedTypeId)
+	}
 	if req.Description != "" {
 		room.Description = req.Description
 	}
@@ -302,7 +342,8 @@ func (s *roomService) Update(id string, req *dto.UpdateRoomRequest) (*Room, erro
 		if len(existing)+len(newUrls) > MaxRoomPhotos {
 			return nil, fmt.Errorf("maximum %d room photos allowed (currently %d)", MaxRoomPhotos, len(existing))
 		}
-		toAdd := buildRoomPhotos(id, newUrls, len(existing), time.Now())
+		photoBedTypes := resolvePhotoBedTypeList(req.ImageBedTypeIds, req.PhotoBedTypeIds)
+		toAdd := buildRoomPhotosWithBedTypes(id, newUrls, photoBedTypes, fallbackBedTypeId, len(existing), time.Now())
 		if err := s.roomRepo.AddPhotos(id, toAdd); err != nil {
 			return nil, err
 		}

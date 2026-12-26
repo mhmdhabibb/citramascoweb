@@ -270,6 +270,46 @@ func TestRoomHandlersFullCoverage(t *testing.T) {
 		t.Errorf("POST /rooms bad json got %d, want 400", w.Code)
 	}
 
+	// Store multipart with per-photo image_bed_type_ids and duplicated cover image
+	var smb bytes.Buffer
+	smw := multipart.NewWriter(&smb)
+	_ = smw.WriteField("category_id", "c1")
+	_ = smw.WriteField("type_id", "t1")
+	_ = smw.WriteField("price", "820000")
+	_ = smw.WriteField("capacity", "2")
+	_ = smw.WriteField("bed_type_id", "bed-king")
+	sfCover, _ := smw.CreateFormFile("image", "king.webp")
+	_, _ = sfCover.Write([]byte("king-bytes"))
+	sf1, _ := smw.CreateFormFile("images", "king.webp")
+	_, _ = sf1.Write([]byte("king-bytes"))
+	_ = smw.WriteField("image_bed_type_ids", "bed-king")
+	sf2, _ := smw.CreateFormFile("images", "twin.webp")
+	_, _ = sf2.Write([]byte("twin-bytes"))
+	_ = smw.WriteField("image_bed_type_ids", "bed-twin")
+	_ = smw.Close()
+	req = httptest.NewRequest(http.MethodPost, "/rooms", &smb)
+	req.Header.Set("Content-Type", smw.FormDataContentType())
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST /rooms multipart got %d, want 200: %s", w.Code, w.Body.String())
+	}
+	var storeResp struct {
+		Data Room `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &storeResp); err != nil {
+		t.Fatalf("unmarshal store multipart response: %v", err)
+	}
+	if storeResp.Data.BedTypeId == nil || *storeResp.Data.BedTypeId != "bed-king" {
+		t.Errorf("expected created room bed_type_id 'bed-king', got %v", storeResp.Data.BedTypeId)
+	}
+	if len(storeResp.Data.Photos) != 2 {
+		t.Fatalf("expected 2 deduplicated created photos, got %d", len(storeResp.Data.Photos))
+	}
+	if storeResp.Data.Photos[0].BedTypeId != "bed-king" || storeResp.Data.Photos[1].BedTypeId != "bed-twin" {
+		t.Errorf("expected created photo bed_type_ids [bed-king, bed-twin], got [%q, %q]", storeResp.Data.Photos[0].BedTypeId, storeResp.Data.Photos[1].BedTypeId)
+	}
+
 	// Update JSON OK & bad JSON & missing
 	ub, _ := json.Marshal(dto.UpdateRoomRequest{Name: "Room 1 Updated", FacilityIds: []string{"f1"}})
 	req = httptest.NewRequest(http.MethodPut, "/rooms/r1", bytes.NewReader(ub))
@@ -292,6 +332,43 @@ func TestRoomHandlersFullCoverage(t *testing.T) {
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("PUT /rooms/missing got %d, want 400", w.Code)
+	}
+
+	// Update multipart with per-photo image_bed_type_ids and duplicated cover image
+	var umb bytes.Buffer
+	umw := multipart.NewWriter(&umb)
+	_ = umw.WriteField("name", "Window Room")
+	_ = umw.WriteField("bed_type_id", "bed-double")
+	ufCover, _ := umw.CreateFormFile("image", "double.webp")
+	_, _ = ufCover.Write([]byte("double-bytes"))
+	uf1, _ := umw.CreateFormFile("images", "double.webp")
+	_, _ = uf1.Write([]byte("double-bytes"))
+	_ = umw.WriteField("image_bed_type_ids", "bed-double")
+	uf2, _ := umw.CreateFormFile("images", "twin.webp")
+	_, _ = uf2.Write([]byte("twin-bytes"))
+	_ = umw.WriteField("image_bed_type_ids", "bed-twin")
+	_ = umw.Close()
+	req = httptest.NewRequest(http.MethodPut, "/rooms/r1", &umb)
+	req.Header.Set("Content-Type", umw.FormDataContentType())
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("PUT /rooms/r1 multipart got %d, want 200: %s", w.Code, w.Body.String())
+	}
+	var updateResp struct {
+		Data Room `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &updateResp); err != nil {
+		t.Fatalf("unmarshal update multipart response: %v", err)
+	}
+	if updateResp.Data.BedTypeId == nil || *updateResp.Data.BedTypeId != "bed-double" {
+		t.Errorf("expected room bed_type_id 'bed-double', got %v", updateResp.Data.BedTypeId)
+	}
+	if len(updateResp.Data.Photos) != 2 {
+		t.Fatalf("expected 2 deduplicated photos, got %d", len(updateResp.Data.Photos))
+	}
+	if updateResp.Data.Photos[0].BedTypeId != "bed-double" || updateResp.Data.Photos[1].BedTypeId != "bed-twin" {
+		t.Errorf("expected photo bed_type_ids [bed-double, bed-twin], got [%q, %q]", updateResp.Data.Photos[0].BedTypeId, updateResp.Data.Photos[1].BedTypeId)
 	}
 
 	// UpdateStatus OK, bad JSON, invalid status

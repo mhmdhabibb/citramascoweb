@@ -83,8 +83,9 @@ func (h *roomHandler) uploadFileHeader(c *gin.Context, header *multipart.FileHea
 }
 
 // uploadMultipartPhotos collects files from the "photos", "images", and "image"
-// multipart form fields, enforces MaxRoomPhotos, and uploads each file.
-// Returns nil, nil when no multipart form or files are present.
+// multipart form fields, skips any "image" entry duplicating a file already sent
+// in "photos"/"images" (matching filename and size), enforces MaxRoomPhotos, and
+// uploads each file. Returns nil, nil when no multipart form or files are present.
 func (h *roomHandler) uploadMultipartPhotos(c *gin.Context) ([]string, error) {
 	form, err := c.MultipartForm()
 	if err != nil || form == nil || form.File == nil {
@@ -92,9 +93,23 @@ func (h *roomHandler) uploadMultipartPhotos(c *gin.Context) ([]string, error) {
 	}
 
 	var headers []*multipart.FileHeader
-	for _, key := range []string{"photos", "images", "image"} {
+	for _, key := range []string{"photos", "images"} {
 		if files, ok := form.File[key]; ok {
 			headers = append(headers, files...)
+		}
+	}
+	if imgFiles, ok := form.File["image"]; ok {
+		for _, imgHdr := range imgFiles {
+			duplicate := false
+			for _, existing := range headers {
+				if existing.Filename == imgHdr.Filename && existing.Size == imgHdr.Size {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				headers = append(headers, imgHdr)
+			}
 		}
 	}
 	if len(headers) == 0 {
@@ -113,6 +128,45 @@ func (h *roomHandler) uploadMultipartPhotos(c *gin.Context) ([]string, error) {
 		urls = append(urls, u)
 	}
 	return urls, nil
+}
+
+// extractPhotoBedTypeIds resolves per-photo bed_type_id values from bound slices
+// or bracketed multipart form fields while preserving positional alignment.
+func extractPhotoBedTypeIds(c *gin.Context, imageBedTypeIds, photoBedTypeIds []string) []string {
+	raw := imageBedTypeIds
+	if len(raw) == 0 {
+		raw = photoBedTypeIds
+	}
+	if len(raw) == 0 {
+		if form, err := c.MultipartForm(); err == nil && form != nil && form.Value != nil {
+			for _, key := range []string{"image_bed_type_ids", "image_bed_type_ids[]", "photo_bed_type_ids", "photo_bed_type_ids[]"} {
+				if vals, ok := form.Value[key]; ok && len(vals) > 0 {
+					raw = vals
+					break
+				}
+			}
+		}
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	if len(raw) == 1 {
+		trimmed := strings.TrimSpace(raw[0])
+		if strings.HasPrefix(trimmed, "[") {
+			var parsed []string
+			if err := json.Unmarshal([]byte(trimmed), &parsed); err == nil {
+				for i := range parsed {
+					parsed[i] = strings.TrimSpace(parsed[i])
+				}
+				return parsed
+			}
+		}
+	}
+	out := make([]string, len(raw))
+	for i, v := range raw {
+		out[i] = strings.TrimSpace(v)
+	}
+	return out
 }
 
 // normalizeFacilityIdsSlice flattens raw facility ID entries that may be

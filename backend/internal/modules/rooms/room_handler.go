@@ -69,6 +69,7 @@ func (h *roomHandler) Store(c *gin.Context) {
 	}
 
 	req.FacilityIds = normalizeFacilityIdsSlice(req.FacilityIds)
+	req.ImageBedTypeIds = extractPhotoBedTypeIds(c, req.ImageBedTypeIds, req.PhotoBedTypeIds)
 
 	uploadedUrls, err := h.uploadMultipartPhotos(c)
 	if err != nil {
@@ -102,6 +103,7 @@ func (h *roomHandler) Update(c *gin.Context) {
 	if req.FacilityIds != nil {
 		req.FacilityIds = normalizeFacilityIdsSlice(req.FacilityIds)
 	}
+	req.ImageBedTypeIds = extractPhotoBedTypeIds(c, req.ImageBedTypeIds, req.PhotoBedTypeIds)
 
 	uploadedUrls, err := h.uploadMultipartPhotos(c)
 	if err != nil {

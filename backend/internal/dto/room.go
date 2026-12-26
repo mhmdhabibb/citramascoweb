@@ -14,10 +14,13 @@ type CreateRoomRequest struct {
 	AdultCapacity   int      `json:"adult_capacity" form:"adult_capacity"`
 	ChildCapacity   *int     `json:"child_capacity" form:"child_capacity"`
 	Size            int      `json:"size" form:"size"`
+	BedTypeId       *string  `json:"bed_type_id" form:"bed_type_id"`
 	Status          string   `json:"status" form:"status"`
 	Description     string   `json:"description" form:"description"`
 	FacilityIds     []string `json:"facility_ids" form:"facility_ids"`
 	PhotoUrls       []string `json:"photo_urls" form:"photo_urls"`
+	ImageBedTypeIds []string `json:"image_bed_type_ids" form:"image_bed_type_ids"`
+	PhotoBedTypeIds []string `json:"photo_bed_type_ids" form:"photo_bed_type_ids"`
 	IsOffer         *bool    `json:"is_offer" form:"is_offer"`
 	OfferCode       *string  `json:"offer_code" form:"offer_code"`
 }
@@ -36,10 +39,13 @@ type UpdateRoomRequest struct {
 	AdultCapacity   int      `json:"adult_capacity" form:"adult_capacity"`
 	ChildCapacity   *int     `json:"child_capacity" form:"child_capacity"`
 	Size            int      `json:"size" form:"size"`
+	BedTypeId       *string  `json:"bed_type_id" form:"bed_type_id"`
 	Status          string   `json:"status" form:"status"`
 	Description     string   `json:"description" form:"description"`
 	FacilityIds     []string `json:"facility_ids" form:"facility_ids"`
 	PhotoUrls       []string `json:"photo_urls" form:"photo_urls"`
+	ImageBedTypeIds []string `json:"image_bed_type_ids" form:"image_bed_type_ids"`
+	PhotoBedTypeIds []string `json:"photo_bed_type_ids" form:"photo_bed_type_ids"`
 	IsOffer         *bool    `json:"is_offer" form:"is_offer"`
 	OfferCode       *string  `json:"offer_code" form:"offer_code"`
 }
