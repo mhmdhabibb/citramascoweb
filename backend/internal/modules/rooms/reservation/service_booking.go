@@ -749,12 +749,20 @@ func (s *reservationService) Store(req *dto.CreateReservationRequest, userId str
 
 	specialRequests := firstNonEmpty(req.SpecialRequests, req.GuestComments, req.Comments, req.Notes)
 
+	memberId := trimNonEmptyPtr(req.MemberId)
+	if memberId == nil {
+		if foundMemberId, err := s.reservationRepo.FindMemberIdByGuestOrEmail(contact.GuestId, contact.Email); err == nil && foundMemberId != nil {
+			memberId = foundMemberId
+		}
+	}
+
 	primaryRoom := builtRooms.Rooms[0]
 	newReservation := &Reservation{
 		Id:                    reservationId,
 		Code:                  code,
 		BookingCode:           code,
 		GuestId:               contact.GuestId,
+		MemberId:              memberId,
 		CreatedByUserId:       createdBy,
 		Title:                 contact.Title,
 		FirstName:             contact.FirstName,

@@ -95,6 +95,7 @@ type CreateReservationRequest struct {
 
 	// Primary Contact & Directory Autofill & Address / Identification
 	GuestId           *string              `json:"guest_id" form:"guest_id"`
+	MemberId          *string              `json:"member_id" form:"member_id"`
 	SaveGuestProfile  *bool                `json:"save_guest_profile" form:"save_guest_profile"`
 	Title             string               `json:"title" form:"title"`
 	FirstName         string               `json:"first_name" form:"first_name"`
@@ -178,6 +179,7 @@ type UpdateReservationRequest struct {
 	RatePlan             string                  `json:"rate_plan" form:"rate_plan"`
 	UserId               string                  `json:"user_id" form:"user_id"`
 	GuestId              *string                 `json:"guest_id" form:"guest_id"`
+	MemberId             *string                 `json:"member_id" form:"member_id"`
 	Title                string                  `json:"title" form:"title"`
 	FirstName            string                  `json:"first_name" form:"first_name"`
 	LastName             string                  `json:"last_name" form:"last_name"`

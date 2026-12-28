@@ -30,6 +30,7 @@ func InitModule(db *gorm.DB) *Module {
 
 func (m *Module) ReservationRoutes(router *gin.RouterGroup) {
 	router.GET("/reservations", m.Handler.GetAll)
+	router.GET("/reservations/member/:memberId", m.Handler.GetByMemberId)
 	router.POST("/reservations", m.Handler.Store)
 	router.GET("/reservations/form-options", m.Handler.GetFormOptions)
 	router.GET("/reservations/availability", m.Handler.CheckAvailability)

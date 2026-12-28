@@ -107,6 +107,29 @@ func TestRepositoryHelpersAndQueries(t *testing.T) {
 	}
 	state.Reset()
 
+	// GetByMemberId (member lookup matches guest_id/email as well as direct member_id)
+	state.QueueResult([]string{"id", "guest_id", "email"}, [][]driver.Value{{"mem-1", "guest-1", "nadiya@example.com"}})
+	state.QueueResult([]string{"id", "member_id", "status"}, [][]driver.Value{{"res-1", "mem-1", "confirmed"}})
+	if list, err := repo.GetByMemberId("mem-1"); err != nil || len(list) != 1 {
+		t.Fatalf("GetByMemberId got %d err=%v", len(list), err)
+	}
+	state.Reset()
+	if list, err := repo.GetByMemberId("   "); err != nil || len(list) != 0 {
+		t.Fatalf("GetByMemberId empty expected (0, nil), got (%d, %v)", len(list), err)
+	}
+	state.Reset()
+
+	// FindMemberIdByGuestOrEmail
+	state.QueueResult([]string{"id"}, [][]driver.Value{{"mem-1"}})
+	if found, err := repo.FindMemberIdByGuestOrEmail(&guestID, "nadiya@example.com"); err != nil || found == nil || *found != "mem-1" {
+		t.Fatalf("FindMemberIdByGuestOrEmail got (%v, %v), want mem-1", found, err)
+	}
+	state.Reset()
+	if found, err := repo.FindMemberIdByGuestOrEmail(nil, "  "); err != nil || found != nil {
+		t.Fatalf("FindMemberIdByGuestOrEmail empty expected (nil, nil), got (%v, %v)", found, err)
+	}
+	state.Reset()
+
 	// Create, Update, Replace*, Delete
 	res := &Reservation{
 		Id: "res-1", Code: "123456", RoomId: "room-1", RoomUnitId: &unitID, GuestId: &guestID,

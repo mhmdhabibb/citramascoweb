@@ -32,6 +32,8 @@ type ReservationRepositoryInterface interface {
 	ReplaceExtras(reservationId string, extras []ReservationExtra) error
 	Delete(id string) error
 	GetByStatus(status string) ([]Reservation, error)
+	GetByMemberId(memberId string) ([]Reservation, error)
+	FindMemberIdByGuestOrEmail(guestId *string, email string) (*string, error)
 	ApproveReservation(id string) error
 	CancelReservation(id string) error
 	RejectReservation(id string) error
@@ -520,6 +522,91 @@ func (r *reservationRepo) GetByStatus(status string) ([]Reservation, error) {
 		populateTransactionSummary(&reservations[i])
 	}
 	return reservations, nil
+}
+
+type memberLookupRow struct {
+	Id      string  `gorm:"column:id"`
+	GuestId *string `gorm:"column:guest_id"`
+	Email   string  `gorm:"column:email"`
+}
+
+// GetByMemberId returns reservations linked to memberId directly via member_id,
+// or (when a matching record exists in members) via that member's guest_id or email.
+func (r *reservationRepo) GetByMemberId(memberId string) ([]Reservation, error) {
+	key := strings.TrimSpace(memberId)
+	if key == "" {
+		return []Reservation{}, nil
+	}
+
+	var mem memberLookupRow
+	found := r.db.Table("members").
+		Select("id, guest_id, email").
+		Where("id = ? AND deleted_at IS NULL", key).
+		Limit(1).
+		Scan(&mem).RowsAffected > 0
+
+	q := r.basePreloads(r.db)
+	if found {
+		clauses := []string{"member_id = ?"}
+		args := []interface{}{mem.Id}
+		if mem.GuestId != nil && strings.TrimSpace(*mem.GuestId) != "" {
+			clauses = append(clauses, "guest_id = ?")
+			args = append(args, strings.TrimSpace(*mem.GuestId))
+		}
+		if email := strings.ToLower(strings.TrimSpace(mem.Email)); email != "" {
+			clauses = append(clauses, "LOWER(email) = ?")
+			args = append(args, email)
+		}
+		q = q.Where(strings.Join(clauses, " OR "), args...)
+	} else {
+		q = q.Where("member_id = ?", key)
+	}
+
+	reservations := make([]Reservation, 0)
+	if err := q.Order("created_at desc").Find(&reservations).Error; err != nil {
+		return nil, err
+	}
+	for i := range reservations {
+		populateTransactionSummary(&reservations[i])
+	}
+	return reservations, nil
+}
+
+// FindMemberIdByGuestOrEmail resolves a registered member ID by linked guest_id
+// or email so website and front-desk reservations automatically store member_id
+// even when the caller omits it.
+func (r *reservationRepo) FindMemberIdByGuestOrEmail(guestId *string, email string) (*string, error) {
+	var clauses []string
+	var args []interface{}
+	if guestId != nil && strings.TrimSpace(*guestId) != "" {
+		clauses = append(clauses, "guest_id = ?")
+		args = append(args, strings.TrimSpace(*guestId))
+	}
+	if normalized := strings.ToLower(strings.TrimSpace(email)); normalized != "" {
+		clauses = append(clauses, "LOWER(email) = ?")
+		args = append(args, normalized)
+	}
+	if len(clauses) == 0 {
+		return nil, nil
+	}
+
+	var row struct {
+		Id string `gorm:"column:id"`
+	}
+	res := r.db.Table("members").
+		Select("id").
+		Where("deleted_at IS NULL").
+		Where(strings.Join(clauses, " OR "), args...).
+		Limit(1).
+		Scan(&row)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 || row.Id == "" {
+		return nil, nil
+	}
+	id := row.Id
+	return &id, nil
 }
 
 // activeBlockingStatuses returns the reservation statuses that block room and unit availability.

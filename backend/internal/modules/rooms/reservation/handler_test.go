@@ -672,3 +672,46 @@ func TestReservationHandlerSubresources(t *testing.T) {
 		t.Fatalf("DeleteInclusion err expected 500, got %d", w.Code)
 	}
 }
+
+func TestReservationFilterByMemberId(t *testing.T) {
+	resRepo := newMockReservationRepo()
+	mem1 := "mem-1"
+	mem2 := "mem-2"
+	resRepo.reservations["r1"] = &Reservation{Id: "r1", MemberId: &mem1, FullName: "Nadiya"}
+	resRepo.reservations["r2"] = &Reservation{Id: "r2", MemberId: &mem2, FullName: "Budi"}
+
+	svc := NewReservationService(resRepo, &mockRoomRepo{}, nil, nil)
+	h := NewReservationHandler(svc)
+	r := setupTestRouter(h)
+	r.GET("/reservations", h.GetAll)
+	r.GET("/reservations/member/:memberId", h.GetByMemberId)
+
+	// Filter via ?member_id=mem-1
+	w := doJSONRequest(r, http.MethodGet, "/reservations?member_id=mem-1", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /reservations?member_id=mem-1 got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Success bool          `json:"success"`
+		Data    []Reservation `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if len(resp.Data) != 1 || resp.Data[0].Id != "r1" {
+		t.Fatalf("expected only reservation r1 for mem-1, got %+v", resp.Data)
+	}
+
+	// Filter via path param /reservations/member/mem-2
+	w = doJSONRequest(r, http.MethodGet, "/reservations/member/mem-2", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /reservations/member/mem-2 got %d: %s", w.Code, w.Body.String())
+	}
+	resp.Data = nil
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if len(resp.Data) != 1 || resp.Data[0].Id != "r2" {
+		t.Fatalf("expected only reservation r2 for mem-2, got %+v", resp.Data)
+	}
+}

@@ -11,6 +11,7 @@ type CategoryRepositoryInterface interface {
 	Delete(ud string) error
 	GetById(id string) (*Category, error)
 	GetBySlug(slug string) (*Category, error)
+	GetReservationCountsByCategory() (map[string]int64, error)
 }
 
 type categoryRepo struct {
@@ -88,4 +89,33 @@ func (r *categoryRepo) GetBySlug(slug string) (*Category, error) {
 	}
 
 	return category, nil
+}
+
+type categoryReservationCountRow struct {
+	CategoryId       string `gorm:"column:category_id"`
+	ReservationCount int64  `gorm:"column:reservation_count"`
+}
+
+// GetReservationCountsByCategory counts distinct non-cancelled, non-rejected,
+// non-deleted reservations per room category across both reservation_rooms and
+// legacy reservations.room_id links.
+func (r *categoryRepo) GetReservationCountsByCategory() (map[string]int64, error) {
+	var rows []categoryReservationCountRow
+	query := `
+		SELECT rm.category_id, COUNT(DISTINCT res.id) AS reservation_count
+		FROM reservations res
+		LEFT JOIN reservation_rooms rr ON rr.reservation_id = res.id
+		JOIN rooms rm ON rm.id = COALESCE(rr.room_id, res.room_id)
+		WHERE res.deleted_at IS NULL
+		  AND res.status NOT IN ('cancel', 'rejected')
+		GROUP BY rm.category_id
+	`
+	if err := r.db.Raw(query).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	counts := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		counts[row.CategoryId] = row.ReservationCount
+	}
+	return counts, nil
 }

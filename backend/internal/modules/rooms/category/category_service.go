@@ -4,6 +4,7 @@ import (
 	"citramascoweb-backend/internal/dto"
 	"citramascoweb-backend/pkg/utils"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,27 @@ func NewCategoryService(categoryRepo CategoryRepositoryInterface) *categoryServi
 	return &categoryService{categoryRepo: categoryRepo}
 }
 
+func (s *categoryService) enrichWithReservationCounts(categories []Category) {
+	counts, err := s.categoryRepo.GetReservationCountsByCategory()
+	if err != nil || len(counts) == 0 {
+		return
+	}
+	for i := range categories {
+		categories[i].ReservationCount = counts[categories[i].Id]
+	}
+}
+
+func (s *categoryService) enrichSingleCategory(cat *Category) {
+	if cat == nil {
+		return
+	}
+	counts, err := s.categoryRepo.GetReservationCountsByCategory()
+	if err != nil || len(counts) == 0 {
+		return
+	}
+	cat.ReservationCount = counts[cat.Id]
+}
+
 // FindById returns the category matching id, or an error if not found.
 func (s *categoryService) FindById(id string) (*Category, error) {
 	category, err := s.categoryRepo.GetById(id)
@@ -26,10 +48,11 @@ func (s *categoryService) FindById(id string) (*Category, error) {
 		return nil, err
 	}
 
+	s.enrichSingleCategory(category)
 	return category, nil
 }
 
-// FindAll returns all categories from the repository.
+// FindAll returns all categories enriched with reservation_count.
 func (s *categoryService) FindAll() ([]Category, error) {
 	categories, err := s.categoryRepo.GetAll()
 
@@ -37,6 +60,22 @@ func (s *categoryService) FindAll() ([]Category, error) {
 		return nil, err
 	}
 
+	s.enrichWithReservationCounts(categories)
+	return categories, nil
+}
+
+// FindPopular returns all categories sorted by reservation_count descending.
+func (s *categoryService) FindPopular() ([]Category, error) {
+	categories, err := s.FindAll()
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(categories, func(i, j int) bool {
+		if categories[i].ReservationCount != categories[j].ReservationCount {
+			return categories[i].ReservationCount > categories[j].ReservationCount
+		}
+		return categories[i].Name < categories[j].Name
+	})
 	return categories, nil
 }
 
@@ -48,6 +87,7 @@ func (s *categoryService) FindBySlug(slug string) (*Category, error) {
 		return nil, err
 	}
 
+	s.enrichSingleCategory(category)
 	return category, nil
 }
 

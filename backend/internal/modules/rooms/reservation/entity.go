@@ -44,6 +44,7 @@ type Reservation struct {
 	BookingCode       string            `gorm:"type:varchar(191);index" json:"booking_code"`
 	GuestId           *string           `gorm:"type:varchar(191);index" json:"guest_id"`
 	Guest             *guest.Guest      `gorm:"foreignKey:GuestId;references:Id" json:"guest,omitempty"`
+	MemberId          *string           `gorm:"type:varchar(191);index" json:"member_id"`
 	OtaId             *string           `gorm:"type:varchar(191);index" json:"ota_id"`
 	CreatedByUserId   *string           `gorm:"type:varchar(191)" json:"created_by_user_id"`
 

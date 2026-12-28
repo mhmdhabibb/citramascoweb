@@ -3,6 +3,7 @@ package reservation
 import (
 	"citramascoweb-backend/internal/dto"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -16,15 +17,40 @@ func NewReservationHandler(reservationService *reservationService) *reservationH
 	return &reservationHandler{reservationService: reservationService}
 }
 
-// GetAll handles HTTP requests to retrieve all reservations.
+// GetAll handles HTTP requests to retrieve all reservations, optionally filtered
+// by the "member_id" query parameter.
 // It returns 200 with the list of reservations, or 400 if the service fails.
 func (h *reservationHandler) GetAll(c *gin.Context) {
+	if memberId := strings.TrimSpace(c.Query("member_id")); memberId != "" {
+		reservations, err := h.reservationService.GetByMemberId(memberId)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "message": "Reservations filtered by member retrieved successfully", "data": reservations})
+		return
+	}
 	reservations, err := h.reservationService.GetAll()
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Reservations retrieved successfully", "data": reservations})
+}
+
+// GetByMemberId handles GET /api/reservations/member/:memberId.
+func (h *reservationHandler) GetByMemberId(c *gin.Context) {
+	memberId := strings.TrimSpace(c.Param("memberId"))
+	if memberId == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "member_id is required"})
+		return
+	}
+	reservations, err := h.reservationService.GetByMemberId(memberId)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Reservations filtered by member retrieved successfully", "data": reservations})
 }
 
 // GetById handles HTTP requests to retrieve a single reservation by its "id" path parameter.

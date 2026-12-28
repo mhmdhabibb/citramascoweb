@@ -15,6 +15,7 @@ import (
 	"citramascoweb-backend/internal/modules/guest"
 	"citramascoweb-backend/internal/modules/housekeeping"
 	"citramascoweb-backend/internal/modules/inventory"
+	"citramascoweb-backend/internal/modules/member"
 	"citramascoweb-backend/internal/modules/monitoring"
 	"citramascoweb-backend/internal/modules/notification"
 	"citramascoweb-backend/internal/modules/offer"
@@ -22,6 +23,7 @@ import (
 	"citramascoweb-backend/internal/modules/payment_method"
 	"citramascoweb-backend/internal/modules/pricing"
 	"citramascoweb-backend/internal/modules/rbac"
+	"citramascoweb-backend/internal/modules/review"
 	"citramascoweb-backend/internal/modules/rooms"
 	"citramascoweb-backend/internal/modules/rooms/category"
 	"citramascoweb-backend/internal/modules/rooms/floor"
@@ -48,6 +50,7 @@ func main() {
 	jwtSecret := config.Config("JWT_SECRET")
 	if jwtSecret != "" {
 		utils.SetJWTSecret([]byte(jwtSecret))
+		member.SetJWTSecret([]byte(jwtSecret))
 	}
 
 	// Auto migrate all entities according to target ERD
@@ -72,6 +75,8 @@ func main() {
 		&pricing.CalendarSeason{}, &pricing.DailyRoomRate{}, &pricing.DailyMarketSnapshot{}, &pricing.CompetitorRate{}, &pricing.MarketEvent{}, &pricing.MonthlyKPISummary{},
 		&inventory.InventoryItem{}, &inventory.InventoryTransaction{}, &inventory.InventoryStockTake{},
 		&service_request.ServiceRequest{},
+		&member.Member{},
+		&review.RoomReview{},
 		&upload.UploadedFile{},
 	)
 
@@ -143,6 +148,8 @@ func main() {
 	auditModule := audit.NewAuditModule(db)
 	paymentMethodModule := payment_method.NewPaymentMethodModule(db)
 	paymentModule := payment.NewPaymentModule(db)
+	memberModule := member.NewMemberModule(db)
+	reviewModule := review.NewReviewModule(db)
 
 	api := app.Group("/api")
 	api.POST("/uploads", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), upload.BulkUploadHandler())
@@ -174,6 +181,8 @@ func main() {
 	auditModule.RegisterRoutes(api)
 	paymentMethodModule.RegisterRoutes(api)
 	paymentModule.RegisterRoutes(api)
+	memberModule.RegisterRoutes(api)
+	reviewModule.RegisterRoutes(api)
 
 	// Register monitoring and metrics routes (/metrics, /api/metrics, /api/monitoring/services)
 	monitoringModule.RegisterRoutes(app, api)

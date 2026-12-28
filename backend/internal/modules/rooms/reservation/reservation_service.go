@@ -40,6 +40,12 @@ func (s *reservationService) GetAll() ([]Reservation, error) {
 	return s.reservationRepo.GetAll()
 }
 
+// GetByMemberId returns all reservations belonging to memberId (matching direct
+// member_id, linked guest_id, or member email).
+func (s *reservationService) GetByMemberId(memberId string) ([]Reservation, error) {
+	return s.reservationRepo.GetByMemberId(strings.TrimSpace(memberId))
+}
+
 // GetById returns a single reservation matching id, or an error if not found.
 func (s *reservationService) GetById(id string) (*Reservation, error) {
 	return s.reservationRepo.GetById(id)

@@ -89,6 +89,26 @@ func (h *categoryHandler) GetAll(c *gin.Context) {
 	})
 }
 
+// GetPopular handles GET /api/categories/popular returning categories sorted
+// by reservation_count descending.
+func (h *categoryHandler) GetPopular(c *gin.Context) {
+	categories, err := h.categoryService.FindPopular()
+	if err != nil {
+		c.JSON(400, gin.H{
+			"success": false,
+			"message": "Error when getting popular category data!",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(200, gin.H{
+		"success": true,
+		"message": "Popular categories retrieved successfully!",
+		"data":    categories,
+	})
+}
+
 // Create handles POST requests to create a category from dto.CreateCategoryRequest.
 // Returns HTTP 201 on success or HTTP 400 on validation/service error.
 func (h *categoryHandler) Create(c *gin.Context) {

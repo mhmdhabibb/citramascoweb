@@ -132,6 +132,18 @@ func (m *mockReservationRepo) Delete(id string) error {
 	return nil
 }
 func (m *mockReservationRepo) GetByStatus(status string) ([]Reservation, error) { return nil, nil }
+func (m *mockReservationRepo) GetByMemberId(memberId string) ([]Reservation, error) {
+	var out []Reservation
+	for _, r := range m.reservations {
+		if r.MemberId != nil && *r.MemberId == memberId {
+			out = append(out, *r)
+		}
+	}
+	return out, nil
+}
+func (m *mockReservationRepo) FindMemberIdByGuestOrEmail(guestId *string, email string) (*string, error) {
+	return nil, nil
+}
 func (m *mockReservationRepo) ApproveReservation(id string) error               { return nil }
 func (m *mockReservationRepo) CancelReservation(id string) error                { return nil }
 func (m *mockReservationRepo) RejectReservation(id string) error                { return nil }

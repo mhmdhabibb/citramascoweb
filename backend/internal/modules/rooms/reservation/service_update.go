@@ -21,6 +21,9 @@ func (s *reservationService) applyUpdateContactFields(reservation *Reservation, 
 	if req.GuestId != nil {
 		reservation.GuestId = req.GuestId
 	}
+	if req.MemberId != nil {
+		reservation.MemberId = trimNonEmptyPtr(req.MemberId)
+	}
 	if strings.TrimSpace(req.Title) != "" {
 		reservation.Title = strings.TrimSpace(req.Title)
 	}

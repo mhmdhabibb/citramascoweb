@@ -23,6 +23,7 @@ func InitModule(db *gorm.DB) *Module {
 
 func (m *Module) CategoryRoutes(router *gin.RouterGroup) {
 	router.GET("/categories", m.Handler.GetAll)
+	router.GET("/categories/popular", m.Handler.GetPopular)
 
 	category := router.Group("/category")
 	category.POST("/", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin"), m.Handler.Create)

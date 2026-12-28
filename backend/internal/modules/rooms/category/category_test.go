@@ -17,19 +17,29 @@ import (
 )
 
 type mockCategoryRepo struct {
-	categories map[string]*Category
-	getAllErr  error
-	getByIdErr error
-	getSlugErr error
-	storeErr   error
-	updateErr  error
-	deleteErr  error
+	categories        map[string]*Category
+	reservationCounts map[string]int64
+	getAllErr         error
+	getByIdErr        error
+	getSlugErr        error
+	storeErr          error
+	updateErr         error
+	deleteErr         error
+	countErr          error
 }
 
 func newMockCategoryRepo() *mockCategoryRepo {
 	return &mockCategoryRepo{
-		categories: make(map[string]*Category),
+		categories:        make(map[string]*Category),
+		reservationCounts: make(map[string]int64),
 	}
+}
+
+func (m *mockCategoryRepo) GetReservationCountsByCategory() (map[string]int64, error) {
+	if m.countErr != nil {
+		return nil, m.countErr
+	}
+	return m.reservationCounts, nil
 }
 
 func (m *mockCategoryRepo) GetAll() ([]Category, error) {
@@ -96,6 +106,7 @@ func setupCategoryRouter(h *categoryHandler) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.GET("/categories", h.GetAll)
+	r.GET("/categories/popular", h.GetPopular)
 	r.GET("/categories/:id", h.GetById)
 	r.GET("/categories/slug/:slug", h.GetBySlug)
 	r.POST("/categories", h.Create)
@@ -436,5 +447,75 @@ func TestCategorySizeField(t *testing.T) {
 	got, _ = svc.FindById(list[0].Id)
 	if got.Size != 0 {
 		t.Fatalf("expected Size=0, got %d", got.Size)
+	}
+}
+
+func TestCategoryReservationCounts(t *testing.T) {
+	repo := newMockCategoryRepo()
+	repo.categories["cat-std"] = &Category{Id: "cat-std", Name: "Standard", Slug: "standard"}
+	repo.categories["cat-sup"] = &Category{Id: "cat-sup", Name: "Superior", Slug: "superior"}
+	repo.categories["cat-con"] = &Category{Id: "cat-con", Name: "Connecting", Slug: "connecting"}
+	repo.reservationCounts = map[string]int64{
+		"cat-std": 7,
+		"cat-sup": 12,
+		"cat-con": 3,
+	}
+
+	svc := NewCategoryService(repo)
+	h := NewCategoryHandler(svc)
+	r := setupCategoryRouter(h)
+
+	// /categories/popular returns categories sorted by reservation_count descending
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/categories/popular", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GetPopular got %d, want 200: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Success bool       `json:"success"`
+		Data    []Category `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal popular response: %v", err)
+	}
+	if len(resp.Data) != 3 {
+		t.Fatalf("expected 3 categories, got %d", len(resp.Data))
+	}
+	if resp.Data[0].Id != "cat-sup" || resp.Data[0].ReservationCount != 12 {
+		t.Errorf("expected Superior first with count=12, got %+v", resp.Data[0])
+	}
+	if resp.Data[1].Id != "cat-std" || resp.Data[1].ReservationCount != 7 {
+		t.Errorf("expected Standard second with count=7, got %+v", resp.Data[1])
+	}
+	if resp.Data[2].Id != "cat-con" || resp.Data[2].ReservationCount != 3 {
+		t.Errorf("expected Connecting third with count=3, got %+v", resp.Data[2])
+	}
+
+	// Single category lookup also includes reservation_count
+	sup, err := svc.FindBySlug("superior")
+	if err != nil || sup.ReservationCount != 12 {
+		t.Errorf("FindBySlug superior unexpected: %+v err=%v", sup, err)
+	}
+	std, err := svc.FindById("cat-std")
+	if err != nil || std.ReservationCount != 7 {
+		t.Errorf("FindById standard unexpected: %+v err=%v", std, err)
+	}
+
+	// Repository SQL query test
+	db, state, err := testutil.NewStubDB()
+	if err != nil {
+		t.Fatalf("NewStubDB failed: %v", err)
+	}
+	realRepo := NewCategoryRepository(db)
+	state.QueueResult([]string{"category_id", "reservation_count"}, [][]driver.Value{
+		{"cat-sup", int64(12)},
+		{"cat-std", int64(7)},
+	})
+	counts, err := realRepo.GetReservationCountsByCategory()
+	if err != nil {
+		t.Fatalf("GetReservationCountsByCategory failed: %v", err)
+	}
+	if counts["cat-sup"] != 12 || counts["cat-std"] != 7 {
+		t.Errorf("unexpected counts map: %+v", counts)
 	}
 }
