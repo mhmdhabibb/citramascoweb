@@ -44,7 +44,7 @@ func (h *roomHandler) GetAll(c *gin.Context) {
 		c.JSON(400, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"success": true, "message": "Rooms retrieved successfully", "data": rooms})
+	c.JSON(200, gin.H{"success": true, "message": "Rooms retrieved successfully", "data": formatRoomsMediaURLs(c, rooms)})
 }
 
 // GetById handles GET requests to fetch a single room by its ":id" path parameter.
@@ -55,7 +55,7 @@ func (h *roomHandler) GetById(c *gin.Context) {
 		c.JSON(404, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"success": true, "message": "Room retrieved successfully", "data": room})
+	c.JSON(200, gin.H{"success": true, "message": "Room retrieved successfully", "data": formatRoomMediaURLs(c, room)})
 }
 
 // Store handles POST requests to create a new room, accepting form/JSON fields
@@ -86,7 +86,7 @@ func (h *roomHandler) Store(c *gin.Context) {
 		c.JSON(400, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"success": true, "message": "Room created successfully!", "data": created})
+	c.JSON(200, gin.H{"success": true, "message": "Room created successfully!", "data": formatRoomMediaURLs(c, created)})
 }
 
 // Update handles PUT/PATCH requests to update an existing room identified by ":id".
@@ -120,7 +120,7 @@ func (h *roomHandler) Update(c *gin.Context) {
 		c.JSON(400, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"success": true, "message": "Room updated successfully!", "data": updated})
+	c.JSON(200, gin.H{"success": true, "message": "Room updated successfully!", "data": formatRoomMediaURLs(c, updated)})
 }
 
 // Delete handles DELETE requests to remove a room by its ":id" path parameter.
@@ -141,7 +141,7 @@ func (h *roomHandler) FilerByCategory(c *gin.Context) {
 		c.JSON(404, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"success": true, "message": "Room filtered by category successfully", "data": rooms})
+	c.JSON(200, gin.H{"success": true, "message": "Room filtered by category successfully", "data": formatRoomsMediaURLs(c, rooms)})
 }
 
 // FilterByType handles GET requests to list rooms belonging to the type
@@ -152,7 +152,7 @@ func (h *roomHandler) FilterByType(c *gin.Context) {
 		c.JSON(404, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"success": true, "message": "Room filtered by type successfully", "data": rooms})
+	c.JSON(200, gin.H{"success": true, "message": "Room filtered by type successfully", "data": formatRoomsMediaURLs(c, rooms)})
 }
 
 // parseFilterDate parses a date query string formatted as DD-MM-YYYY or RFC3339.
@@ -179,7 +179,7 @@ func (h *roomHandler) Filter(c *gin.Context) {
 		c.JSON(400, gin.H{"success": false, "message": "Failed to Filter Rooms", "error": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"success": true, "message": "Rooms filtered successfully", "data": rooms})
+	c.JSON(200, gin.H{"success": true, "message": "Rooms filtered successfully", "data": formatRoomsMediaURLs(c, rooms)})
 }
 
 type UpdateRoomStatusPayload struct {
@@ -225,7 +225,7 @@ func (h *roomHandler) SyncNamesFromCategory(c *gin.Context) {
 		"message": fmt.Sprintf("%d room(s) renamed to match their category name", updatedCount),
 		"data": gin.H{
 			"updated_count": updatedCount,
-			"rooms":         updatedRooms,
+			"rooms":         formatRoomsMediaURLs(c, updatedRooms),
 		},
 	})
 }

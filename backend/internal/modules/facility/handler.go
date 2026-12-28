@@ -58,6 +58,48 @@ func NewFacilityHandler(service FacilityService) *FacilityHandler {
 	return &FacilityHandler{service: service}
 }
 
+func formatFacilityURLs(c *gin.Context, f *Facility) *Facility {
+	if f == nil {
+		return nil
+	}
+	cp := *f
+	cp.Icon = upload.ResolveFacilityIconURL(c, cp.Icon)
+	return &cp
+}
+
+func formatFacilitiesURLs(c *gin.Context, list []Facility) []Facility {
+	if list == nil {
+		return nil
+	}
+	out := make([]Facility, len(list))
+	for i, f := range list {
+		f.Icon = upload.ResolveFacilityIconURL(c, f.Icon)
+		out[i] = f
+	}
+	return out
+}
+
+func formatRoomTypeImageURLs(c *gin.Context, img *RoomTypeImage) *RoomTypeImage {
+	if img == nil {
+		return nil
+	}
+	cp := *img
+	cp.ImageUrl = upload.ResolvePublicURL(c, "rooms", cp.ImageUrl)
+	return &cp
+}
+
+func formatRoomTypeImagesURLs(c *gin.Context, list []RoomTypeImage) []RoomTypeImage {
+	if list == nil {
+		return nil
+	}
+	out := make([]RoomTypeImage, len(list))
+	for i, img := range list {
+		img.ImageUrl = upload.ResolvePublicURL(c, "rooms", img.ImageUrl)
+		out[i] = img
+	}
+	return out
+}
+
 // GetAllFacilities handles GET requests to list all facilities, returning 200 or 500.
 func (h *FacilityHandler) GetAllFacilities(c *gin.Context) {
 	data, err := h.service.GetAllFacilities()
@@ -65,7 +107,7 @@ func (h *FacilityHandler) GetAllFacilities(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": formatFacilitiesURLs(c, data)})
 }
 
 // GetFacilityById handles GET requests for a single facility by path parameter "id",
@@ -77,7 +119,7 @@ func (h *FacilityHandler) GetFacilityById(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": formatFacilityURLs(c, data)})
 }
 
 // CreateFacility handles POST requests to create a facility from either a JSON
@@ -107,7 +149,7 @@ func (h *FacilityHandler) CreateFacility(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Facility created", "data": data})
+	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Facility created", "data": formatFacilityURLs(c, data)})
 }
 
 // UpdateFacility handles PUT/PATCH requests to update the facility identified by
@@ -138,7 +180,7 @@ func (h *FacilityHandler) UpdateFacility(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Facility updated", "data": data})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Facility updated", "data": formatFacilityURLs(c, data)})
 }
 
 // DeleteFacility handles DELETE requests to remove the facility identified by
@@ -162,7 +204,7 @@ func (h *FacilityHandler) GetRoomFacilities(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": formatFacilitiesURLs(c, data)})
 }
 
 // SyncRoomFacilities handles requests to replace facilities assigned to path parameter
@@ -191,7 +233,7 @@ func (h *FacilityHandler) GetRoomImages(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": formatRoomTypeImagesURLs(c, data)})
 }
 
 // AddRoomImage handles POST requests to add an image to path parameter "roomTypeId"
@@ -208,7 +250,7 @@ func (h *FacilityHandler) AddRoomImage(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Image added to room type", "data": data})
+	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Image added to room type", "data": formatRoomTypeImageURLs(c, data)})
 }
 
 // DeleteRoomImage handles DELETE requests to remove the room image identified by

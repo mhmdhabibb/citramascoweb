@@ -239,7 +239,15 @@ func TestStoreRoomMultipartImageLocalFallback(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK, got %d: %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), `"image":"room_`) || strings.Contains(w.Body.String(), "/uploads/rooms/") {
-		t.Errorf("expected bare room filename without /uploads/rooms/ prefix in response, got %s", w.Body.String())
+	if !strings.Contains(w.Body.String(), `"image":"http://localhost:8080/uploads/rooms/room_`) {
+		t.Errorf("expected formatted room image URL in response, got %s", w.Body.String())
+	}
+	if len(repo.rooms) != 1 {
+		t.Fatalf("expected 1 stored room, got %d", len(repo.rooms))
+	}
+	for _, stored := range repo.rooms {
+		if !strings.HasPrefix(stored.Image, "room_") || strings.Contains(stored.Image, "/uploads/") {
+			t.Errorf("expected bare room filename stored in DB repo, got %q", stored.Image)
+		}
 	}
 }

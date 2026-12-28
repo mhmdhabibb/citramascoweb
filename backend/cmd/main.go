@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"citramascoweb-backend/config"
+	"citramascoweb-backend/internal/middlewares"
 	"citramascoweb-backend/internal/modules/audit"
 	"citramascoweb-backend/internal/modules/auth"
 	"citramascoweb-backend/internal/modules/channel"
@@ -75,6 +76,9 @@ func main() {
 	)
 
 	upload.SetDB(db)
+	if err := upload.ImportExistingFromDisk(db); err != nil {
+		fmt.Println("import existing uploads:", err)
+	}
 	if err := upload.NormalizeStoredUploadURLs(db); err != nil {
 		fmt.Println("normalize stored upload urls:", err)
 	}
@@ -141,6 +145,7 @@ func main() {
 	paymentModule := payment.NewPaymentModule(db)
 
 	api := app.Group("/api")
+	api.POST("/uploads", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), upload.BulkUploadHandler())
 
 	authModule.AuthRoutes(api)
 	categoryModule.CategoryRoutes(api)

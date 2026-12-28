@@ -184,6 +184,62 @@ func normalizeFacilityIdsSlice(ids []string) []string {
 	return out
 }
 
+// formatRoomMediaURLs returns a shallow copy of r with bare filenames resolved
+// to full public URLs without mutating stored database structs.
+func formatRoomMediaURLs(c *gin.Context, r *Room) *Room {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	cp.Image = upload.ResolvePublicURL(c, "rooms", cp.Image)
+	if len(cp.Photos) > 0 {
+		cp.Photos = formatPhotoMediaURLs(c, cp.Photos)
+	}
+	if len(cp.Facilities) > 0 {
+		cp.Facilities = formatRoomFacilityURLs(c, cp.Facilities)
+	}
+	return &cp
+}
+
+func formatRoomsMediaURLs(c *gin.Context, list []Room) []Room {
+	if list == nil {
+		return nil
+	}
+	out := make([]Room, len(list))
+	for i := range list {
+		out[i] = *formatRoomMediaURLs(c, &list[i])
+	}
+	return out
+}
+
+func formatPhotoMediaURLs(c *gin.Context, list []RoomPhoto) []RoomPhoto {
+	if list == nil {
+		return nil
+	}
+	out := make([]RoomPhoto, len(list))
+	for i, p := range list {
+		p.ImageUrl = upload.ResolvePublicURL(c, "rooms", p.ImageUrl)
+		out[i] = p
+	}
+	return out
+}
+
+func formatRoomFacilityURLs(c *gin.Context, list []RoomFacility) []RoomFacility {
+	if list == nil {
+		return nil
+	}
+	out := make([]RoomFacility, len(list))
+	for i, rf := range list {
+		if rf.Facility != nil {
+			facCopy := *rf.Facility
+			facCopy.Icon = upload.ResolveFacilityIconURL(c, facCopy.Icon)
+			rf.Facility = &facCopy
+		}
+		out[i] = rf
+	}
+	return out
+}
+
 // GetFacilities handles GET requests to list facilities attached to the room
 // identified by ":id". Returns HTTP 500 on service error.
 func (h *roomHandler) GetFacilities(c *gin.Context) {
@@ -192,7 +248,7 @@ func (h *roomHandler) GetFacilities(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": formatRoomFacilityURLs(c, data)})
 }
 
 // SyncFacilities handles PUT requests to replace the facilities assigned to
@@ -208,7 +264,7 @@ func (h *roomHandler) SyncFacilities(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Room facilities synced", "data": data})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Room facilities synced", "data": formatRoomFacilityURLs(c, data)})
 }
 
 // GetPhotos handles GET requests to list photos associated with the room
@@ -219,7 +275,7 @@ func (h *roomHandler) GetPhotos(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": formatPhotoMediaURLs(c, data)})
 }
 
 // AddPhotos handles POST requests to attach photos to the room identified by ":id"
@@ -268,7 +324,7 @@ func (h *roomHandler) AddPhotos(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Room photos added", "data": data})
+	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Room photos added", "data": formatPhotoMediaURLs(c, data)})
 }
 
 // DeletePhoto handles DELETE requests to remove photo ":photoId" from room ":id".

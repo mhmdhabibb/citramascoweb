@@ -289,6 +289,8 @@ func TestFacilityMultipartIconUpload(t *testing.T) {
 	_ = mw.Close()
 
 	req := httptest.NewRequest(http.MethodPost, "/facilities", &buf)
+	req.Host = "api-cm.lnginternasional.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -297,6 +299,10 @@ func TestFacilityMultipartIconUpload(t *testing.T) {
 	}
 	if saved == nil || saved.Name != "Swimming Pool" || !strings.HasPrefix(saved.Icon, "facility_") || strings.Contains(saved.Icon, "/uploads/") {
 		t.Fatalf("unexpected saved facility: %+v", saved)
+	}
+	wantIconURL := "https://api-cm.lnginternasional.com/uploads/facilities/" + saved.Icon
+	if !strings.Contains(w.Body.String(), wantIconURL) {
+		t.Errorf("expected formatted icon URL %q in response, got %s", wantIconURL, w.Body.String())
 	}
 
 	// Update icon only preserves existing name
