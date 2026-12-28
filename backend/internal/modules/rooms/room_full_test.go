@@ -6,6 +6,7 @@ import (
 	"citramascoweb-backend/internal/modules/rooms/category"
 	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/types"
+	"citramascoweb-backend/internal/modules/upload"
 	"citramascoweb-backend/internal/testutil"
 	"database/sql/driver"
 	"encoding/json"
@@ -279,6 +280,13 @@ func TestRoomHandlersFullCoverage(t *testing.T) {
 	tmpDir := t.TempDir()
 	_ = os.Chdir(tmpDir)
 	defer func() { _ = os.Chdir(origWd) }()
+
+	stubDB, _, err := testutil.NewStubDB()
+	if err != nil {
+		t.Fatalf("NewStubDB failed: %v", err)
+	}
+	upload.SetDB(stubDB)
+	defer upload.SetDB(nil)
 
 	repo := newMockRoomRepo()
 	repo.categories["c1"] = &category.Category{Id: "c1", Name: "Deluxe"}

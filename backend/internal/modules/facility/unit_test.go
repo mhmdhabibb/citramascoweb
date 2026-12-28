@@ -2,6 +2,7 @@ package facility
 
 import (
 	"bytes"
+	"citramascoweb-backend/internal/modules/upload"
 	"citramascoweb-backend/internal/testutil"
 	"database/sql/driver"
 	"errors"
@@ -268,6 +269,12 @@ func TestFacilityMultipartIconUpload(t *testing.T) {
 	}
 	svc := NewFacilityService(repo)
 	h := NewFacilityHandler(svc)
+	stubDB, _, err := testutil.NewStubDB()
+	if err != nil {
+		t.Fatalf("NewStubDB failed: %v", err)
+	}
+	upload.SetDB(stubDB)
+	defer upload.SetDB(nil)
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.POST("/facilities", h.CreateFacility)

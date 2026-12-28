@@ -7,6 +7,8 @@ import (
 	"citramascoweb-backend/internal/modules/rooms/category"
 	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/types"
+	"citramascoweb-backend/internal/modules/upload"
+	"citramascoweb-backend/internal/testutil"
 	"errors"
 	"fmt"
 	"mime/multipart"
@@ -201,6 +203,13 @@ func TestStoreRoomMultipartImageLocalFallback(t *testing.T) {
 	_ = os.Chdir(tmpDir)
 	defer func() { _ = os.Chdir(origWd) }()
 
+	stubDB, _, err := testutil.NewStubDB()
+	if err != nil {
+		t.Fatalf("NewStubDB failed: %v", err)
+	}
+	upload.SetDB(stubDB)
+	defer upload.SetDB(nil)
+
 	repo := newMockRoomRepo()
 	repo.categories["cat-1"] = &category.Category{Id: "cat-1", Name: "Deluxe"}
 	repo.types["type-1"] = &types.Types{Id: "type-1", Name: "King"}
@@ -230,7 +239,7 @@ func TestStoreRoomMultipartImageLocalFallback(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK, got %d: %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), "http://localhost:8080/uploads/rooms/room_") {
-		t.Errorf("expected local upload URL in response, got %s", w.Body.String())
+	if !strings.Contains(w.Body.String(), `"/uploads/rooms/room_`) || strings.Contains(w.Body.String(), "http://localhost:8080/uploads/") {
+		t.Errorf("expected relative upload path without host in response, got %s", w.Body.String())
 	}
 }

@@ -2,12 +2,12 @@ package rooms
 
 import (
 	"citramascoweb-backend/internal/dto"
+	"citramascoweb-backend/internal/modules/upload"
 	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -50,36 +50,22 @@ func (h *roomHandler) uploadFileHeader(c *gin.Context, header *multipart.FileHea
 		return fmt.Sprintf("%s/storage/v1/object/public/room-images/%s", h.supabaseURL, uniqueFileName), nil
 	}
 
-	uploadDir := filepath.Join("uploads", "rooms")
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
-		return "", err
-	}
-	dstPath := filepath.Join(uploadDir, uniqueFileName)
-
 	src, err := header.Open()
 	if err != nil {
 		return "", err
 	}
 	defer src.Close()
 
-	dst, err := os.Create(dstPath)
+	data, err := io.ReadAll(src)
 	if err != nil {
 		return "", err
 	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, src); err != nil {
+	relPath := "rooms/" + uniqueFileName
+	contentType := upload.DetectContentType(header.Header.Get("Content-Type"), uniqueFileName, data)
+	if err := upload.Save(relPath, contentType, data); err != nil {
 		return "", err
 	}
-
-	scheme := "http"
-	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	if c.Request.Host != "" {
-		return fmt.Sprintf("%s://%s/uploads/rooms/%s", scheme, c.Request.Host, uniqueFileName), nil
-	}
-	return "/uploads/rooms/" + uniqueFileName, nil
+	return "/uploads/" + relPath, nil
 }
 
 // uploadMultipartPhotos collects files from the "photos", "images", and "image"

@@ -1,10 +1,10 @@
 package facility
 
 import (
+	"citramascoweb-backend/internal/modules/upload"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -29,36 +29,22 @@ func (h *FacilityHandler) saveFacilityIcon(c *gin.Context) (string, error) {
 		safeBase := strings.ReplaceAll(filepath.Base(hdr.Filename), " ", "_")
 		uniqueName := fmt.Sprintf("facility_%d_%s", time.Now().UnixNano(), safeBase)
 
-		uploadDir := filepath.Join("uploads", "facilities")
-		if err := os.MkdirAll(uploadDir, 0755); err != nil {
-			return "", err
-		}
-		dstPath := filepath.Join(uploadDir, uniqueName)
-
 		src, err := hdr.Open()
 		if err != nil {
 			return "", err
 		}
 		defer src.Close()
 
-		dst, err := os.Create(dstPath)
+		data, err := io.ReadAll(src)
 		if err != nil {
 			return "", err
 		}
-		defer dst.Close()
-
-		if _, err := io.Copy(dst, src); err != nil {
+		relPath := "facilities/" + uniqueName
+		contentType := upload.DetectContentType(hdr.Header.Get("Content-Type"), uniqueName, data)
+		if err := upload.Save(relPath, contentType, data); err != nil {
 			return "", err
 		}
-
-		scheme := "http"
-		if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
-			scheme = "https"
-		}
-		if c.Request.Host != "" {
-			return fmt.Sprintf("%s://%s/uploads/facilities/%s", scheme, c.Request.Host, uniqueName), nil
-		}
-		return "/uploads/facilities/" + uniqueName, nil
+		return "/uploads/" + relPath, nil
 	}
 	return "", nil
 }

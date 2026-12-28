@@ -31,6 +31,7 @@ import (
 	"citramascoweb-backend/internal/modules/service_request"
 	"citramascoweb-backend/internal/modules/sla"
 	"citramascoweb-backend/internal/modules/smartlock"
+	"citramascoweb-backend/internal/modules/upload"
 	"citramascoweb-backend/pkg/utils"
 
 	"github.com/gin-contrib/cors"
@@ -70,7 +71,13 @@ func main() {
 		&pricing.CalendarSeason{}, &pricing.DailyRoomRate{}, &pricing.DailyMarketSnapshot{}, &pricing.CompetitorRate{}, &pricing.MarketEvent{}, &pricing.MonthlyKPISummary{},
 		&inventory.InventoryItem{}, &inventory.InventoryTransaction{}, &inventory.InventoryStockTake{},
 		&service_request.ServiceRequest{},
+		&upload.UploadedFile{},
 	)
+
+	upload.SetDB(db)
+	if err := upload.NormalizeStoredUploadURLs(db); err != nil {
+		fmt.Println("normalize stored upload urls:", err)
+	}
 
 	// Seed default room statuses (room_status table)
 	unit.SeedDefaultRoomStatuses(db)
@@ -95,7 +102,8 @@ func main() {
 	}
 
 	app.Use(cors.New(corsConfig))
-	app.Static("/uploads", "./uploads")
+	app.GET("/uploads/*filepath", upload.ServeHandler())
+	app.HEAD("/uploads/*filepath", upload.ServeHandler())
 
 	// Live API service monitoring and metrics collector
 	monitoringModule := monitoring.InitModule(db)
