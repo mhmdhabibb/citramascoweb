@@ -3,6 +3,7 @@ package unit
 import (
 	"citramascoweb-backend/internal/modules/rooms"
 	"citramascoweb-backend/internal/modules/rooms/floor"
+	"citramascoweb-backend/internal/modules/rooms/types"
 	"time"
 
 	"gorm.io/gorm"
@@ -30,6 +31,8 @@ type RoomUnit struct {
 	Room               rooms.Room     `gorm:"foreignKey:RoomId;references:Id" json:"room"`
 	FloorId            string         `gorm:"type:varchar(191);not null" json:"floor_id"`
 	Floor              floor.Floor    `gorm:"foreignKey:FloorId;references:Id" json:"floor"`
+	BedTypeId          *string        `gorm:"type:varchar(191);index" json:"bed_type_id"`
+	BedType            *types.BedType `gorm:"foreignKey:BedTypeId;references:Id;constraint:-" json:"bed_type,omitempty"`
 	RoomStatusId       *string        `gorm:"type:varchar(191);index" json:"room_status_id"`
 	RoomStatus         *RoomStatus    `gorm:"foreignKey:RoomStatusId;references:Id" json:"room_status,omitempty"`
 	Status             string         `gorm:"type:varchar(50);default:'VC'" json:"status"` // room status code (e.g. VC, VD, OC, OD, OOO, OOS, DND, SO)

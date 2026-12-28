@@ -114,6 +114,7 @@ func (r *reservationRepo) basePreloads(q *gorm.DB) *gorm.DB {
 		Preload("Room.Photos.BedType").
 		Preload("RoomUnit").
 		Preload("RoomUnit.Floor").
+		Preload("RoomUnit.BedType").
 		Preload("RoomUnit.RoomStatus").
 		Preload("Channel").
 		Preload("Guest").

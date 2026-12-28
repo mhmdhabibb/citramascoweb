@@ -31,6 +31,7 @@ func (m *RoomUnitModule) RoomUnitRoutes(router *gin.RouterGroup) {
 	router.GET("/room-unit/:id", m.Handler.GetById)
 	router.GET("/room-unit/next-available/:roomId", m.Handler.GetNextAvailable)
 	router.POST("/room-unit", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.Create)
+	router.POST("/room-units/bulk", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.CreateBulk)
 	router.PUT("/room-unit/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.Update)
 	router.PATCH("/room-unit/status/:id", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager", "housekeeping", "reception"), m.Handler.UpdateStatus)
 	router.PATCH("/room-units/status/vacant-clean", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.ForceUpdateAllToVacantClean)

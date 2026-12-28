@@ -3,12 +3,14 @@ package unit
 import (
 	"bytes"
 	"citramascoweb-backend/internal/dto"
+	"citramascoweb-backend/internal/modules/rooms/types"
 	"citramascoweb-backend/internal/testutil"
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 type mockRoomUnitRepo struct {
 	units      map[string]*RoomUnit
 	statuses   map[string]*RoomStatus
+	bedTypes   map[string]*types.BedType
 	getAllErr  error
 	getErr     error
 	filterErr  error
@@ -38,6 +41,7 @@ func newMockRoomUnitRepo() *mockRoomUnitRepo {
 	return &mockRoomUnitRepo{
 		units:    make(map[string]*RoomUnit),
 		statuses: make(map[string]*RoomStatus),
+		bedTypes: make(map[string]*types.BedType),
 	}
 }
 
@@ -72,6 +76,20 @@ func (m *mockRoomUnitRepo) GetByRoomNumber(num string) (*RoomUnit, error) {
 		}
 	}
 	return nil, gorm.ErrRecordNotFound
+}
+
+func (m *mockRoomUnitRepo) GetExistingRoomNumbers(roomNumbers []string) ([]string, error) {
+	want := make(map[string]bool, len(roomNumbers))
+	for _, num := range roomNumbers {
+		want[strings.ToLower(strings.TrimSpace(num))] = true
+	}
+	var out []string
+	for _, u := range m.units {
+		if want[strings.ToLower(strings.TrimSpace(u.RoomNumber))] {
+			out = append(out, u.RoomNumber)
+		}
+	}
+	return out, nil
 }
 
 func (m *mockRoomUnitRepo) GetByRoomId(roomId string) ([]RoomUnit, error) {
@@ -122,6 +140,16 @@ func (m *mockRoomUnitRepo) Create(u *RoomUnit) error {
 	return nil
 }
 
+func (m *mockRoomUnitRepo) CreateBulk(units []*RoomUnit) error {
+	if m.createErr != nil {
+		return m.createErr
+	}
+	for _, u := range units {
+		m.units[u.Id] = u
+	}
+	return nil
+}
+
 func (m *mockRoomUnitRepo) Update(u *RoomUnit, id string) error {
 	if m.updateErr != nil {
 		return m.updateErr
@@ -168,6 +196,15 @@ func (m *mockRoomUnitRepo) Delete(id string) error {
 	}
 	delete(m.units, id)
 	return nil
+}
+
+func (m *mockRoomUnitRepo) GetBedTypeById(id string) (*types.BedType, error) {
+	bt, ok := m.bedTypes[id]
+	if !ok {
+		return nil, gorm.ErrRecordNotFound
+	}
+	cp := *bt
+	return &cp, nil
 }
 
 func (m *mockRoomUnitRepo) GetAllStatuses() ([]RoomStatus, error) {
@@ -234,6 +271,7 @@ func setupUnitRouter(h *roomUnitHandler) *gin.Engine {
 	r.GET("/units/next/:roomId", h.GetNextAvailable)
 	r.GET("/units/:id", h.GetById)
 	r.POST("/units", h.Create)
+	r.POST("/units/bulk", h.CreateBulk)
 	r.PUT("/units/:id", h.Update)
 	r.PATCH("/units/:id/status", h.UpdateStatus)
 	r.PATCH("/units/status/vacant-clean", h.ForceUpdateAllToVacantClean)
@@ -251,8 +289,10 @@ func TestRoomUnitService(t *testing.T) {
 	repo := newMockRoomUnitRepo()
 	rsId := "rs-vd"
 	vcId := "rs-vc"
+	btId := "bt-double"
 	repo.statuses[rsId] = &RoomStatus{Id: rsId, Code: "VD", Name: "Vacant Dirty", IsActive: true}
 	repo.statuses[vcId] = &RoomStatus{Id: vcId, Code: "VC", Name: "Vacant Clean", IsActive: true}
+	repo.bedTypes[btId] = &types.BedType{Id: btId, Name: "Double Bed", Slug: "double-bed", IsActive: true}
 	svc := NewRoomUnitService(repo)
 
 	// Validation errors
@@ -265,19 +305,25 @@ func TestRoomUnitService(t *testing.T) {
 	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "101", RoomId: "r1"}); err == nil {
 		t.Error("expected missing floor id error")
 	}
-	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "101", RoomId: "r1", FloorId: "f1", Status: "invalid"}); err == nil {
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "101", RoomId: "r1", FloorId: "f1"}); err == nil {
+		t.Error("expected missing bed type id error")
+	}
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "101", RoomId: "r1", FloorId: "f1", BedTypeId: "missing-bt"}); err == nil {
+		t.Error("expected missing bed type in DB error")
+	}
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "101", RoomId: "r1", FloorId: "f1", BedTypeId: btId, Status: "invalid"}); err == nil {
 		t.Error("expected invalid status error")
 	}
 
 	// Create happy path with RoomStatusId
-	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "101", RoomId: "r1", FloorId: "f1", RoomStatusId: &rsId}); err != nil {
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "101", RoomId: "r1", FloorId: "f1", BedTypeId: btId, RoomStatusId: &rsId}); err != nil {
 		t.Fatalf("Create failed: %v", err)
 	}
 	// Duplicate room number
-	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "101", RoomId: "r1", FloorId: "f1"}); err == nil {
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "101", RoomId: "r1", FloorId: "f1", BedTypeId: btId}); err == nil {
 		t.Error("expected duplicate room number error")
 	}
-	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "102", RoomId: "r1", FloorId: "f1", Status: "VC"}); err != nil {
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "102", RoomId: "r1", FloorId: "f1", BedTypeId: btId, Status: "VC"}); err != nil {
 		t.Fatalf("Create 102 failed: %v", err)
 	}
 
@@ -348,9 +394,10 @@ func TestRoomUnitCreateDefaultVacantCleanFromDB(t *testing.T) {
 	// 1. Uses DB record (custom code "VCL" for "Vacant Clean") instead of hardcoded "VC"
 	repo := newMockRoomUnitRepo()
 	repo.statuses["db-vc-id"] = &RoomStatus{Id: "db-vc-id", Code: "VCL", Name: "Vacant Clean", IsActive: true}
+	repo.bedTypes["bt-double"] = &types.BedType{Id: "bt-double", Name: "Double Bed", Slug: "double-bed", IsActive: true}
 	svc := NewRoomUnitService(repo)
 
-	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "301", RoomId: "r1", FloorId: "f1"}); err != nil {
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "301", RoomId: "r1", FloorId: "f1", BedTypeId: "bt-double"}); err != nil {
 		t.Fatalf("Create default Vacant Clean failed: %v", err)
 	}
 	u301, err := repo.GetByRoomNumber("301")
@@ -363,9 +410,12 @@ func TestRoomUnitCreateDefaultVacantCleanFromDB(t *testing.T) {
 	if u301.Status != "VCL" {
 		t.Errorf("expected Status 'VCL' from DB, got %q", u301.Status)
 	}
+	if u301.BedTypeId == nil || *u301.BedTypeId != "bt-double" {
+		t.Errorf("expected BedTypeId 'bt-double', got %v", u301.BedTypeId)
+	}
 
 	// 2. Legacy "available" fallback also resolves DB Vacant Clean record
-	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "302", RoomId: "r1", FloorId: "f1", Status: "available"}); err != nil {
+	if err := svc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "302", RoomId: "r1", FloorId: "f1", BedTypeId: "bt-double", Status: "available"}); err != nil {
 		t.Fatalf("Create with legacy 'available' failed: %v", err)
 	}
 	u302, err := repo.GetByRoomNumber("302")
@@ -378,9 +428,60 @@ func TestRoomUnitCreateDefaultVacantCleanFromDB(t *testing.T) {
 
 	// 3. Fails if Vacant Clean does not exist in database (no hardcoded fallback)
 	emptyRepo := newMockRoomUnitRepo()
+	emptyRepo.bedTypes["bt-double"] = &types.BedType{Id: "bt-double", Name: "Double Bed", Slug: "double-bed", IsActive: true}
 	emptySvc := NewRoomUnitService(emptyRepo)
-	if err := emptySvc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "303", RoomId: "r1", FloorId: "f1"}); err == nil {
+	if err := emptySvc.Create(&dto.CreateRoomUnitRequest{RoomNumber: "303", RoomId: "r1", FloorId: "f1", BedTypeId: "bt-double"}); err == nil {
 		t.Error("expected error when Vacant Clean is missing from room_status DB table")
+	}
+}
+
+func TestRoomUnitCreateBulk(t *testing.T) {
+	repo := newMockRoomUnitRepo()
+	repo.statuses["db-vc-id"] = &RoomStatus{Id: "db-vc-id", Code: "VCL", Name: "Vacant Clean", IsActive: true}
+	repo.bedTypes["bt-twin"] = &types.BedType{Id: "bt-twin", Name: "Twin Bed", Slug: "twin-bed", IsActive: true}
+	repo.units["existing-101"] = &RoomUnit{Id: "existing-101", RoomNumber: "101", RoomId: "r1", FloorId: "f1", Status: "VCL"}
+	svc := NewRoomUnitService(repo)
+
+	if _, _, err := svc.CreateBulk(&dto.BulkCreateRoomUnitRequest{
+		RoomNumbers: []string{"102"},
+		RoomId:      "r1",
+		FloorId:     "f1",
+	}); err == nil {
+		t.Error("expected error when bed_type_id is missing on CreateBulk")
+	}
+
+	created, skipped, err := svc.CreateBulk(&dto.BulkCreateRoomUnitRequest{
+		RoomNumbers: []string{"101", "102", " 102 ", "103", ""},
+		RoomId:      "r1",
+		FloorId:     "f1",
+		BedTypeId:   "bt-twin",
+	})
+	if err != nil {
+		t.Fatalf("CreateBulk failed: %v", err)
+	}
+	if len(created) != 2 {
+		t.Fatalf("expected 2 created units, got %d", len(created))
+	}
+	if len(skipped) != 1 || skipped[0] != "101" {
+		t.Errorf("expected skipped [101], got %v", skipped)
+	}
+	for _, u := range created {
+		if u.RoomStatusId == nil || *u.RoomStatusId != "db-vc-id" || u.Status != "VCL" {
+			t.Errorf("expected DB Vacant Clean status on %s, got (%v, %q)", u.RoomNumber, u.RoomStatusId, u.Status)
+		}
+		if u.BedTypeId == nil || *u.BedTypeId != "bt-twin" || u.BedType == nil || u.BedType.Name != "Twin Bed" {
+			t.Errorf("expected BedType 'Twin Bed' on %s, got (%v, %+v)", u.RoomNumber, u.BedTypeId, u.BedType)
+		}
+	}
+
+	// All entered numbers already exist -> error
+	if _, _, err := svc.CreateBulk(&dto.BulkCreateRoomUnitRequest{
+		RoomNumbers: []string{"101", "102"},
+		RoomId:      "r1",
+		FloorId:     "f1",
+		BedTypeId:   "bt-twin",
+	}); err == nil {
+		t.Error("expected error when all entered room numbers already exist")
 	}
 }
 
@@ -485,6 +586,7 @@ func TestRoomUnitHandler(t *testing.T) {
 	repo := newMockRoomUnitRepo()
 	repo.units["u1"] = &RoomUnit{Id: "u1", RoomNumber: "101", RoomId: "r1", FloorId: "f1", Status: "VC", IsActive: true}
 	repo.statuses["rs1"] = &RoomStatus{Id: "rs1", Code: "VC", Name: "Vacant Clean", IsActive: true}
+	repo.bedTypes["bt1"] = &types.BedType{Id: "bt1", Name: "Double Bed", Slug: "double-bed", IsActive: true}
 	svc := NewRoomUnitService(repo)
 	h := NewRoomUnitHandler(svc)
 	r := setupUnitRouter(h)
@@ -527,9 +629,17 @@ func TestRoomUnitHandler(t *testing.T) {
 		t.Errorf("GetNextAvailable missing got %d, want 404", w.Code)
 	}
 
-	// Create OK, bad JSON, dup error
-	cb, _ := json.Marshal(dto.CreateRoomUnitRequest{RoomNumber: "202", RoomId: "r1", FloorId: "f1"})
-	req := httptest.NewRequest(http.MethodPost, "/units", bytes.NewReader(cb))
+	// Create OK, missing bed_type_id, bad JSON, dup error
+	cbNoBed, _ := json.Marshal(dto.CreateRoomUnitRequest{RoomNumber: "205", RoomId: "r1", FloorId: "f1"})
+	req := httptest.NewRequest(http.MethodPost, "/units", bytes.NewReader(cbNoBed))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("Create without bed_type_id got %d, want 400", w.Code)
+	}
+	cb, _ := json.Marshal(dto.CreateRoomUnitRequest{RoomNumber: "202", RoomId: "r1", FloorId: "f1", BedTypeId: "bt1"})
+	req = httptest.NewRequest(http.MethodPost, "/units", bytes.NewReader(cb))
 	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -549,6 +659,23 @@ func TestRoomUnitHandler(t *testing.T) {
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("Create dup got %d, want 400", w.Code)
+	}
+
+	// CreateBulk OK & all-duplicate error
+	bb, _ := json.Marshal(dto.BulkCreateRoomUnitRequest{RoomNumbers: []string{"202", "203", "204"}, RoomId: "r1", FloorId: "f1", BedTypeId: "bt1"})
+	req = httptest.NewRequest(http.MethodPost, "/units/bulk", bytes.NewReader(bb))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Errorf("CreateBulk got %d, want 201: %s", w.Code, w.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPost, "/units/bulk", bytes.NewReader(bb))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("CreateBulk all-dup got %d, want 400", w.Code)
 	}
 
 	// Update OK, bad JSON, missing
@@ -771,6 +898,13 @@ func TestRoomUnitRepository(t *testing.T) {
 	rsId := "rs1"
 	if err := repo.Create(&RoomUnit{Id: "u2", RoomNumber: "102", RoomId: "r1", FloorId: "f1"}); err != nil {
 		t.Fatalf("Create failed: %v", err)
+	}
+	if err := repo.CreateBulk([]*RoomUnit{{Id: "u3", RoomNumber: "103", RoomId: "r1", FloorId: "f1"}, {Id: "u4", RoomNumber: "104", RoomId: "r1", FloorId: "f1"}}); err != nil {
+		t.Fatalf("CreateBulk failed: %v", err)
+	}
+	state.QueueResult([]string{"room_number"}, [][]driver.Value{{"102"}})
+	if existing, err := repo.GetExistingRoomNumbers([]string{"102", "105"}); err != nil || len(existing) != 1 || existing[0] != "102" {
+		t.Fatalf("GetExistingRoomNumbers = (%v, %v), want [102]", existing, err)
 	}
 	if err := repo.Update(&RoomUnit{RoomNumber: "103"}, "u2"); err != nil {
 		t.Fatalf("Update failed: %v", err)

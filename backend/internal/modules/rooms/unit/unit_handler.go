@@ -85,6 +85,32 @@ func (h *roomUnitHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "message": "Room unit added successfully"})
 }
 
+// CreateBulk handles POST requests to insert multiple room units in one call.
+// Returns HTTP 201 with created units and skipped duplicate numbers.
+func (h *roomUnitHandler) CreateBulk(c *gin.Context) {
+	var req dto.BulkCreateRoomUnitRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+
+	created, skipped, err := h.service.CreateBulk(&req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"message": "Room units added successfully",
+		"data": gin.H{
+			"created":       created,
+			"skipped":       skipped,
+			"created_count": len(created),
+			"skipped_count": len(skipped),
+		},
+	})
+}
+
 // Update handles PUT/PATCH requests to update the room unit identified by ":id".
 // Returns HTTP 200 on success or HTTP 400 on binding or service error.
 func (h *roomUnitHandler) Update(c *gin.Context) {
