@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 const MaxRoomPhotos = 10
@@ -355,4 +356,84 @@ func (s *roomService) Update(id string, req *dto.UpdateRoomRequest) (*Room, erro
 // Delete removes the room matching id via the repository.
 func (s *roomService) Delete(id string) error {
 	return s.roomRepo.Delete(id)
+}
+
+// SyncRoomNamesFromCategories force-updates rooms.name and rooms.slug directly
+// in db so every room uses its category name without a trailing " Room" suffix.
+func SyncRoomNamesFromCategories(db *gorm.DB) error {
+	var allRooms []Room
+	if err := db.Preload("Category").Find(&allRooms).Error; err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, rm := range allRooms {
+		targetName := formatRoomNameFromCategory(rm.Category.Name)
+		if targetName == "" {
+			continue
+		}
+		targetSlug := utils.Slugify(targetName + "-" + rm.Code)
+		if rm.Name == targetName && rm.Slug == targetSlug {
+			continue
+		}
+		if err := db.Model(&Room{}).Where("id = ?", rm.Id).Updates(map[string]interface{}{
+			"name":       targetName,
+			"slug":       targetSlug,
+			"updated_at": now,
+		}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// formatRoomNameFromCategory strips a trailing " Room" suffix (case-insensitive)
+// so category names like "Superior Room", "Standard Room", and "Connecting Room"
+// become "Superior", "Standard", and "Connecting".
+func formatRoomNameFromCategory(catName string) string {
+	trimmed := strings.TrimSpace(catName)
+	if len(trimmed) > 5 && strings.EqualFold(trimmed[len(trimmed)-5:], " room") {
+		return strings.TrimSpace(trimmed[:len(trimmed)-5])
+	}
+	return trimmed
+}
+
+// SyncNamesFromCategory bulk-updates every room's name and slug to match its
+// selected category's name without a trailing " Room" suffix.
+func (s *roomService) SyncNamesFromCategory() (int64, []Room, error) {
+	allRooms, err := s.roomRepo.GetAll()
+	if err != nil {
+		return 0, nil, err
+	}
+
+	now := time.Now()
+	var updatedCount int64
+	updatedRooms := make([]Room, 0)
+
+	for i := range allRooms {
+		rm := allRooms[i]
+		catName := strings.TrimSpace(rm.Category.Name)
+		if catName == "" && strings.TrimSpace(rm.CategoryId) != "" {
+			if cat, err := s.roomRepo.GetCategoryById(strings.TrimSpace(rm.CategoryId)); err == nil && cat != nil {
+				catName = strings.TrimSpace(cat.Name)
+			}
+		}
+		targetName := formatRoomNameFromCategory(catName)
+		if targetName == "" {
+			continue
+		}
+		targetSlug := utils.Slugify(targetName + "-" + rm.Code)
+		if rm.Name == targetName && rm.Slug == targetSlug {
+			continue
+		}
+		rm.Name = targetName
+		rm.Slug = targetSlug
+		rm.UpdatedAt = now
+		if err := s.roomRepo.Update(&rm, rm.Id); err != nil {
+			return updatedCount, updatedRooms, err
+		}
+		updatedCount++
+		updatedRooms = append(updatedRooms, rm)
+	}
+
+	return updatedCount, updatedRooms, nil
 }

@@ -26,6 +26,7 @@ func InitModule(db *gorm.DB) *Module {
 func (m *Module) RoomRoutes(router *gin.RouterGroup) {
 	router.GET("/rooms", m.Handler.GetAll)
 	router.GET("/rooms/window-types", m.Handler.GetWindowTypes)
+	router.PATCH("/rooms/sync-names", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), m.Handler.SyncNamesFromCategory)
 	router.GET("/room/:id", m.Handler.GetById)
 
 	room := router.Group("/room")

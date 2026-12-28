@@ -211,3 +211,21 @@ func (h *roomHandler) UpdateStatus(c *gin.Context) {
 		"message": fmt.Sprintf("Room operational status has been updated successfully to '%s'.", payload.Status),
 	})
 }
+
+// SyncNamesFromCategory handles PATCH requests to bulk-update all room names
+// and slugs to match their selected category's name.
+func (h *roomHandler) SyncNamesFromCategory(c *gin.Context) {
+	updatedCount, updatedRooms, err := h.roomService.SyncNamesFromCategory()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": fmt.Sprintf("%d room(s) renamed to match their category name", updatedCount),
+		"data": gin.H{
+			"updated_count": updatedCount,
+			"rooms":         updatedRooms,
+		},
+	})
+}

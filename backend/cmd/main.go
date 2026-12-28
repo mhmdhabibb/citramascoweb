@@ -80,6 +80,11 @@ func main() {
 		fmt.Println("backfill room unit statuses:", err)
 	}
 
+	// Align existing room names and slugs with their category name (Superior, Standard, Connecting)
+	if err := rooms.SyncRoomNamesFromCategories(db); err != nil {
+		fmt.Println("sync room names from categories:", err)
+	}
+
 	corsConfig := cors.Config{
 		AllowOrigins:     []string{"*"},
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},

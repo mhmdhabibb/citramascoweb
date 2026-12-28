@@ -26,6 +26,7 @@ func setupRoomRouter(h *roomHandler) *gin.Engine {
 	r := gin.New()
 	r.GET("/rooms/window-types", h.GetWindowTypes)
 	r.GET("/rooms", h.GetAll)
+	r.PATCH("/rooms/sync-names", h.SyncNamesFromCategory)
 	r.GET("/rooms/filter", h.Filter)
 	r.GET("/rooms/category/:id", h.FilerByCategory)
 	r.GET("/rooms/type/:id", h.FilterByType)
@@ -220,6 +221,56 @@ func TestRoomServiceFullCoverage(t *testing.T) {
 	// Delete
 	if err := svc.Delete(id); err != nil {
 		t.Fatalf("Delete failed: %v", err)
+	}
+}
+
+func TestSyncNamesFromCategory(t *testing.T) {
+	repo := newMockRoomRepo()
+	repo.categories["cat-sup"] = &category.Category{Id: "cat-sup", Name: "Superior Room"}
+	repo.categories["cat-std"] = &category.Category{Id: "cat-std", Name: "Standard Room"}
+	repo.categories["cat-con"] = &category.Category{Id: "cat-con", Name: "Connecting Room"}
+	repo.rooms["r1"] = &Room{Id: "r1", Code: "141787", Name: "Non-Window Room", Slug: "non-window-room-141787", CategoryId: "cat-sup"}
+	repo.rooms["r2"] = &Room{Id: "r2", Code: "200443", Name: "Window Room", Slug: "window-room-200443", CategoryId: "cat-std"}
+	repo.rooms["r3"] = &Room{Id: "r3", Code: "300001", Name: "Connecting", Slug: "connecting-300001", CategoryId: "cat-con"}
+	svc := NewRoomService(repo, nil)
+	r := setupRoomRouter(NewRoomHandler(svc))
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPatch, "/rooms/sync-names", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("PATCH /rooms/sync-names got %d, want 200: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			UpdatedCount int64 `json:"updated_count"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if resp.Data.UpdatedCount != 2 {
+		t.Errorf("expected 2 rooms updated, got %d", resp.Data.UpdatedCount)
+	}
+	if repo.rooms["r1"].Name != "Superior" || repo.rooms["r1"].Slug != "superior-141787" {
+		t.Errorf("unexpected r1 after sync: (%q, %q)", repo.rooms["r1"].Name, repo.rooms["r1"].Slug)
+	}
+	if repo.rooms["r2"].Name != "Standard" || repo.rooms["r2"].Slug != "standard-200443" {
+		t.Errorf("unexpected r2 after sync: (%q, %q)", repo.rooms["r2"].Name, repo.rooms["r2"].Slug)
+	}
+
+	// SyncRoomNamesFromCategories startup helper with stub DB
+	db, state, err := testutil.NewStubDB()
+	if err != nil {
+		t.Fatalf("NewStubDB failed: %v", err)
+	}
+	state.QueueResult([]string{"id", "code", "name", "slug", "category_id"}, [][]driver.Value{
+		{"r1", "141787", "Non-Window Room", "non-window-room-141787", "cat-sup"},
+	})
+	state.QueueResult([]string{"id", "name"}, [][]driver.Value{
+		{"cat-sup", "Superior Room"},
+	})
+	if err := SyncRoomNamesFromCategories(db); err != nil {
+		t.Fatalf("SyncRoomNamesFromCategories failed: %v", err)
 	}
 }
 

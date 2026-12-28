@@ -40,7 +40,17 @@ func newMockRoomRepo() *mockRoomRepo {
 	}
 }
 
-func (m *mockRoomRepo) GetAll() ([]Room, error) { return nil, nil }
+func (m *mockRoomRepo) GetAll() ([]Room, error) {
+	out := make([]Room, 0, len(m.rooms))
+	for _, r := range m.rooms {
+		cp := *r
+		if cat, ok := m.categories[r.CategoryId]; ok && cat != nil {
+			cp.Category = *cat
+		}
+		out = append(out, cp)
+	}
+	return out, nil
+}
 func (m *mockRoomRepo) GetById(id string) (*Room, error) {
 	r, ok := m.rooms[id]
 	if !ok {
