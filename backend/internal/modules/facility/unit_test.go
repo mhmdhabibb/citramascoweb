@@ -295,7 +295,7 @@ func TestFacilityMultipartIconUpload(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("CreateFacility multipart expected 201, got %d: %s", w.Code, w.Body.String())
 	}
-	if saved == nil || saved.Name != "Swimming Pool" || !strings.Contains(saved.Icon, "/uploads/facilities/facility_") {
+	if saved == nil || saved.Name != "Swimming Pool" || !strings.HasPrefix(saved.Icon, "facility_") || strings.Contains(saved.Icon, "/uploads/") {
 		t.Fatalf("unexpected saved facility: %+v", saved)
 	}
 

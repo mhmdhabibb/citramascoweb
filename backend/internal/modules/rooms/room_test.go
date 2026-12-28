@@ -239,7 +239,7 @@ func TestStoreRoomMultipartImageLocalFallback(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK, got %d: %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), `"/uploads/rooms/room_`) || strings.Contains(w.Body.String(), "http://localhost:8080/uploads/") {
-		t.Errorf("expected relative upload path without host in response, got %s", w.Body.String())
+	if !strings.Contains(w.Body.String(), `"image":"room_`) || strings.Contains(w.Body.String(), "/uploads/rooms/") {
+		t.Errorf("expected bare room filename without /uploads/rooms/ prefix in response, got %s", w.Body.String())
 	}
 }

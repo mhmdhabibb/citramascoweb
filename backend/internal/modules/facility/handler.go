@@ -44,7 +44,7 @@ func (h *FacilityHandler) saveFacilityIcon(c *gin.Context) (string, error) {
 		if err := upload.Save(relPath, contentType, data); err != nil {
 			return "", err
 		}
-		return "/uploads/" + relPath, nil
+		return uniqueName, nil
 	}
 	return "", nil
 }

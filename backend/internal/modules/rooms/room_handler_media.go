@@ -65,7 +65,7 @@ func (h *roomHandler) uploadFileHeader(c *gin.Context, header *multipart.FileHea
 	if err := upload.Save(relPath, contentType, data); err != nil {
 		return "", err
 	}
-	return "/uploads/" + relPath, nil
+	return uniqueFileName, nil
 }
 
 // uploadMultipartPhotos collects files from the "photos", "images", and "image"

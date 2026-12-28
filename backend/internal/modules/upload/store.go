@@ -94,17 +94,17 @@ func BuildURL(c *gin.Context, relPath string) string {
 	return "/uploads/" + rel
 }
 
-// NormalizeStoredUploadURLs strips http(s)://<host> from existing /uploads/...
-// paths in rooms.image, room_photos.image_url, and facilities.icon so the DB
-// stores only relative paths without the API URL.
+// NormalizeStoredUploadURLs strips any http(s)://<host>/uploads/<folder>/ or
+// /uploads/<folder>/ prefix from rooms.image, room_photos.image_url, and
+// facilities.icon so the DB stores only the filename.
 func NormalizeStoredUploadURLs(db *gorm.DB) error {
 	if db == nil {
 		return nil
 	}
 	updates := []string{
-		`UPDATE rooms SET image = REGEXP_REPLACE(image, '^https?://[^/]+(/uploads/)', '\1') WHERE image ~ '^https?://[^/]+/uploads/'`,
-		`UPDATE room_photos SET image_url = REGEXP_REPLACE(image_url, '^https?://[^/]+(/uploads/)', '\1') WHERE image_url ~ '^https?://[^/]+/uploads/'`,
-		`UPDATE facilities SET icon = REGEXP_REPLACE(icon, '^https?://[^/]+(/uploads/)', '\1') WHERE icon ~ '^https?://[^/]+/uploads/'`,
+		`UPDATE rooms SET image = REGEXP_REPLACE(image, '^(https?://[^/]+)?/uploads/rooms/', '') WHERE image ~ '^(https?://[^/]+)?/uploads/rooms/'`,
+		`UPDATE room_photos SET image_url = REGEXP_REPLACE(image_url, '^(https?://[^/]+)?/uploads/rooms/', '') WHERE image_url ~ '^(https?://[^/]+)?/uploads/rooms/'`,
+		`UPDATE facilities SET icon = REGEXP_REPLACE(icon, '^(https?://[^/]+)?/uploads/facilities/', '') WHERE icon ~ '^(https?://[^/]+)?/uploads/facilities/'`,
 	}
 	for _, stmt := range updates {
 		if err := db.Exec(stmt).Error; err != nil {
