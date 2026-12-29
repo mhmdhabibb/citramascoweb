@@ -72,6 +72,11 @@ func main() {
 		&smartlock.RoomAccessCredential{}, &smartlock.RoomAccessLog{},
 		&sla.SLAPolicy{}, &sla.OperationalTask{}, &sla.StaffSLAPerformanceDaily{},
 		&housekeeping.HousekeepingTask{}, &housekeeping.HousekeepingTaskAssignee{},
+		&housekeeping.HousekeepingSettings{}, &housekeeping.HousekeepingAttendant{},
+		&housekeeping.HousekeepingOOOTicket{}, &housekeeping.HousekeepingAuditLog{},
+		&housekeeping.HousekeepingRoomApproval{}, &housekeeping.HousekeepingApprovalItem{},
+		&housekeeping.HousekeepingArea{}, &housekeeping.HousekeepingAreaCheck{}, &housekeeping.HousekeepingAreaSubmission{},
+		&housekeeping.LostAndFoundItem{},
 		&pricing.CalendarSeason{}, &pricing.DailyRoomRate{}, &pricing.DailyMarketSnapshot{}, &pricing.CompetitorRate{}, &pricing.MarketEvent{}, &pricing.MonthlyKPISummary{},
 		&inventory.InventoryItem{}, &inventory.InventoryTransaction{}, &inventory.InventoryStockTake{},
 		&service_request.ServiceRequest{},
@@ -90,6 +95,9 @@ func main() {
 
 	// Seed default room statuses (room_status table)
 	unit.SeedDefaultRoomStatuses(db)
+
+	// Seed default housekeeping settings and 11 homestay checklist areas
+	housekeeping.SeedDefaultHousekeepingData(db)
 
 	// Align existing room unit statuses with the room status table
 	if err := unit.BackfillRoomUnitStatuses(db); err != nil {

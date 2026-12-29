@@ -63,16 +63,87 @@ func (s *housekeepingService) CompleteTask(taskId, callerUserId, callerRole stri
 	}
 
 	notes := ""
+	outcome := "CLEAN"
 	if req != nil {
-		notes = req.Notes
+		notes = strings.TrimSpace(req.Notes)
+		if notes == "" {
+			notes = strings.TrimSpace(req.Remarks)
+		}
+		if strings.EqualFold(strings.TrimSpace(req.Outcome), "OOO") {
+			outcome = "OOO"
+		}
 	}
+	if outcome == "OOO" {
+		oooReason := ""
+		reportedBy := callerUserId
+		if req != nil {
+			oooReason = strings.TrimSpace(req.OOOReason)
+			if oooReason == "" {
+				oooReason = notes
+			}
+			if strings.TrimSpace(req.ReportedBy) != "" {
+				reportedBy = strings.TrimSpace(req.ReportedBy)
+			}
+		}
+		if oooReason == "" {
+			return nil, errors.New("ooo_reason is required when marking a room Out of Order")
+		}
+		if _, err := s.CreateOOOTicket(callerUserId, callerRole, reportedBy, &CreateOOOTicketRequest{
+			RoomUnitId: task.RoomUnitId,
+			Reason:     oooReason,
+			ReportedBy: reportedBy,
+		}); err != nil {
+			return nil, err
+		}
+		now := time.Now()
+		task.Status = TaskStatusCancelled
+		task.Notes = oooReason
+		task.UpdatedAt = now
+		_ = s.repo.UpdateTask(task)
+		return s.repo.GetTaskById(taskId)
+	}
+
 	var completedByPtr *string
 	if strings.TrimSpace(callerUserId) != "" {
 		completedByPtr = &callerUserId
 	}
 
+	prevStatus := ""
+	roomNumber := ""
+	if task.RoomUnit != nil {
+		prevStatus = task.RoomUnit.Status
+		roomNumber = task.RoomUnit.RoomNumber
+	}
+
 	if err := s.repo.CompleteTaskAndMarkUnitClean(task, task.RoomUnitId, completedByPtr, notes); err != nil {
 		return nil, err
+	}
+
+	reportedBy := callerUserId
+	if req != nil && strings.TrimSpace(req.ReportedBy) != "" {
+		reportedBy = strings.TrimSpace(req.ReportedBy)
+	}
+	s.recordAudit("COMPLETED_CLEAN", &task.RoomUnitId, roomNumber, prevStatus, unit.StatusVacantClean, notes, callerUserId, reportedBy, callerRole)
+
+	if req != nil && (len(req.ItemMovements) > 0 || (req.CreateApproval != nil && *req.CreateApproval)) {
+		timeIn := ""
+		if task.StartedAt != nil {
+			timeIn = task.StartedAt.Format(time.RFC3339)
+		}
+		tid := task.Id
+		_, _ = s.CreateRoomApproval(callerUserId, reportedBy, &CreateRoomApprovalRequest{
+			TaskId:        &tid,
+			RoomUnitId:    task.RoomUnitId,
+			RoomNumber:    roomNumber,
+			StatusIn:      req.StatusIn,
+			StatusOut:     unit.StatusVacantClean,
+			TimeIn:        timeIn,
+			TimeOut:       time.Now().Format(time.RFC3339),
+			PersonCount:   req.PersonCount,
+			ReportedBy:    reportedBy,
+			Remarks:       notes,
+			ItemMovements: req.ItemMovements,
+		})
 	}
 
 	if s.notifier != nil {

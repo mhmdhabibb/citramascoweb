@@ -11,6 +11,7 @@ import (
 
 type HousekeepingRepository interface {
 	GetDirtyRoomUnits() ([]unit.RoomUnit, error)
+	GetAllActiveRoomUnits() ([]unit.RoomUnit, error)
 	GetRoomUnitById(id string) (*unit.RoomUnit, error)
 	GetTasks(status, roomUnitId, assignedTo, shiftName string) ([]HousekeepingTask, error)
 	GetTaskById(id string) (*HousekeepingTask, error)
@@ -19,6 +20,54 @@ type HousekeepingRepository interface {
 	UpdateTask(task *HousekeepingTask) error
 	CompleteTaskAndMarkUnitClean(task *HousekeepingTask, roomUnitId string, completedByUserId *string, notes string) error
 	GetHousekeepingRoleUserIds() ([]string, error)
+	GetCheckInTodayRoomUnitIds(dateISO string) (map[string]bool, error)
+	UpdateRoomUnitStatus(roomUnitId, targetStatus string) error
+
+	// Settings
+	GetSettings() (*HousekeepingSettings, error)
+	SaveSettings(settings *HousekeepingSettings) error
+
+	// Attendants Roster
+	GetAttendants(includeInactive bool) ([]HousekeepingAttendant, error)
+	GetAttendantById(id string) (*HousekeepingAttendant, error)
+	SaveAttendant(att *HousekeepingAttendant) error
+	DeleteAttendant(id string) error
+
+	// OOO Tickets
+	GetOOOTickets(status, roomUnitId string) ([]HousekeepingOOOTicket, error)
+	GetOOOTicketById(id string) (*HousekeepingOOOTicket, error)
+	GetOpenOOOTicketByRoomUnitId(roomUnitId string) (*HousekeepingOOOTicket, error)
+	CreateOOOTicket(ticket *HousekeepingOOOTicket) error
+	CloseOOOTicketAndMarkDirty(ticket *HousekeepingOOOTicket) error
+
+	// Audit Logs
+	CreateAuditLog(entry *HousekeepingAuditLog) error
+	GetAuditLogs(roomUnitId, action string, limit int) ([]HousekeepingAuditLog, error)
+
+	// Room Cleaning & Supply Approvals
+	GetRoomApprovals(status, search string) ([]HousekeepingRoomApproval, error)
+	GetRoomApprovalById(id string) (*HousekeepingRoomApproval, error)
+	CreateRoomApproval(approval *HousekeepingRoomApproval) error
+	DecideRoomApproval(approval *HousekeepingRoomApproval, applyInventory bool) error
+
+	// Homestay Area Checklist
+	GetAreas(activeOnly bool) ([]HousekeepingArea, error)
+	GetAreaByIdOrCode(idOrCode string) (*HousekeepingArea, error)
+	SeedDefaultAreas() error
+	GetAreaChecksByDate(dateISO string) ([]HousekeepingAreaCheck, error)
+	GetAreaChecksByMonth(monthKey string) ([]HousekeepingAreaCheck, error)
+	UpsertAreaCheck(check *HousekeepingAreaCheck) error
+	DeleteAreaCheck(areaId, dateISO string) error
+	GetAreaSubmissions(dateKey, monthKey string) ([]HousekeepingAreaSubmission, error)
+	CreateAreaSubmission(sub *HousekeepingAreaSubmission) error
+
+	// Lost & Found
+	GetLostAndFoundItems(status, search, roomNumber string) ([]LostAndFoundItem, error)
+	GetLostAndFoundById(id string) (*LostAndFoundItem, error)
+	CreateLostAndFound(item *LostAndFoundItem) error
+	UpdateLostAndFound(item *LostAndFoundItem) error
+	DeleteLostAndFound(id string) error
+	CountLostAndFoundByDate(dateISO string) (total, stored, returned, loggedToday int, err error)
 }
 
 type housekeepingRepository struct {

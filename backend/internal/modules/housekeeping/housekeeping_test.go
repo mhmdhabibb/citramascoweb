@@ -8,9 +8,10 @@ import (
 )
 
 type mockHousekeepingRepo struct {
-	units      map[string]*unit.RoomUnit
-	tasks      map[string]*HousekeepingTask
-	hkRoleIds  []string
+	units     map[string]*unit.RoomUnit
+	tasks     map[string]*HousekeepingTask
+	hkRoleIds []string
+	ops       *mockOpsStore
 }
 
 func newMockHousekeepingRepo() *mockHousekeepingRepo {

@@ -16,6 +16,47 @@ type HousekeepingService interface {
 	CompleteTask(taskId, callerUserId, callerRole string, req *CompleteHousekeepingRequest) (*HousekeepingTask, error)
 	CleanRoomUnit(roomUnitId, callerUserId, callerRole string, req *CompleteHousekeepingRequest) (*unit.RoomUnit, error)
 	CancelTask(taskId string) (*HousekeepingTask, error)
+
+	// Dashboard & Operations
+	GetDashboard(dateISO string) (*HousekeepingDashboardResponse, error)
+	GetSettings() (*HousekeepingSettings, error)
+	UpdateSettings(callerUserId, callerName string, req *UpdateSettingsRequest) (*HousekeepingSettings, error)
+	GetAttendants(includeInactive bool) ([]HousekeepingAttendant, error)
+	CreateAttendant(req *SaveAttendantRequest) (*HousekeepingAttendant, error)
+	UpdateAttendant(id string, req *SaveAttendantRequest) (*HousekeepingAttendant, error)
+	DeleteAttendant(id string) error
+	GetOOOTickets(status, roomUnitId string) ([]HousekeepingOOOTicket, error)
+	CreateOOOTicket(callerUserId, callerRole, callerName string, req *CreateOOOTicketRequest) (*HousekeepingOOOTicket, error)
+	CloseOOOTicket(id, callerUserId, callerRole, callerName string, req *CloseOOOTicketRequest) (*HousekeepingOOOTicket, error)
+	InspectRoomUnit(roomUnitId, callerUserId, callerRole, callerName string, req *InspectRoomRequest) (*unit.RoomUnit, error)
+	OverrideRoomStatus(roomUnitId, callerUserId, callerRole, callerName string, req *OverrideRoomStatusRequest) (*unit.RoomUnit, error)
+	RequestRoomPriority(roomUnitId, callerUserId, callerRole, callerName string, req *RoomPriorityRequest) (*unit.RoomUnit, error)
+	GetAuditLogs(roomUnitId, action string, limit int) ([]HousekeepingAuditLog, error)
+
+	// Room Cleaning & Supply Approvals
+	GetRoomApprovals(status, search string) ([]HousekeepingRoomApproval, error)
+	GetRoomApprovalById(id string) (*HousekeepingRoomApproval, error)
+	CreateRoomApproval(callerUserId, callerName string, req *CreateRoomApprovalRequest) (*HousekeepingRoomApproval, error)
+	DecideRoomApproval(id, callerUserId, callerRole, callerName string, req *ApprovalDecisionRequest) (*HousekeepingRoomApproval, error)
+
+	// Homestay Area Checklist
+	GetChecklistAreas() ([]HousekeepingArea, error)
+	GetAreaChecklistDaily(dateISO string) (*AreaChecklistDailyResponse, error)
+	GetAreaChecklistMonthly(monthKey string) (*AreaChecklistMonthlyResponse, error)
+	UpsertAreaCheck(callerUserId, callerRole, callerName string, req *UpsertAreaCheckRequest) (*HousekeepingAreaCheck, error)
+	DeleteAreaCheck(areaId, dateISO string) error
+	MarkRemainingAreasDone(callerUserId, callerRole, callerName string, req *MarkRemainingDoneRequest) (*AreaChecklistDailyResponse, error)
+	GetAreaSubmissions(dateKey, monthKey string) ([]HousekeepingAreaSubmission, error)
+	CreateAreaSubmission(callerUserId, callerRole, callerName string, req *CreateAreaSubmissionRequest) (*HousekeepingAreaSubmission, error)
+
+	// Lost & Found
+	GetLostAndFoundItems(status, search, roomNumber string) ([]LostAndFoundItem, error)
+	GetLostAndFoundById(id string) (*LostAndFoundItem, error)
+	CreateLostAndFound(callerUserId, callerName string, req *CreateLostAndFoundRequest) (*LostAndFoundItem, error)
+	UpdateLostAndFound(id string, req *UpdateLostAndFoundRequest) (*LostAndFoundItem, error)
+	ReturnLostAndFound(id, callerName string, req *ReturnLostAndFoundRequest) (*LostAndFoundItem, error)
+	LogLostAndFoundEmail(id string, req *EmailLogLostAndFoundRequest) (*LostAndFoundItem, error)
+	DeleteLostAndFound(id string) error
 }
 
 type housekeepingService struct {
