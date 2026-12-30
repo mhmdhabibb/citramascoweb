@@ -217,43 +217,7 @@ type AreaChecklistMonthlyResponse struct {
 	Rows         []AreaChecklistMonthlyRow `json:"rows"`
 }
 
-// --- Lost & Found ---
-
-type CreateLostAndFoundRequest struct {
-	ItemName             string  `json:"item_name" binding:"required"`
-	FoundDate            string  `json:"found_date"` // YYYY-MM-DD
-	Description          string  `json:"description,omitempty"`
-	LocationFound        string  `json:"location_found" binding:"required"`
-	RoomUnitId           *string `json:"room_unit_id,omitempty"`
-	RoomNumber           string  `json:"room_number,omitempty"`
-	FoundBy              string  `json:"found_by,omitempty"`
-	ReceivedBySupervisor string  `json:"received_by_supervisor,omitempty"`
-	PhotoURL             string  `json:"photo_url,omitempty"`
-}
-
-type UpdateLostAndFoundRequest struct {
-	ItemName             *string `json:"item_name,omitempty"`
-	FoundDate            *string `json:"found_date,omitempty"`
-	Description          *string `json:"description,omitempty"`
-	LocationFound        *string `json:"location_found,omitempty"`
-	RoomUnitId           *string `json:"room_unit_id,omitempty"`
-	RoomNumber           *string `json:"room_number,omitempty"`
-	FoundBy              *string `json:"found_by,omitempty"`
-	ReceivedBySupervisor *string `json:"received_by_supervisor,omitempty"`
-	PhotoURL             *string `json:"photo_url,omitempty"`
-}
-
-type ReturnLostAndFoundRequest struct {
-	ReturnedDate string `json:"returned_date" binding:"required"` // YYYY-MM-DD
-	OwnerName    string `json:"owner_name" binding:"required"`
-	OwnerPhone   string `json:"owner_phone,omitempty"`
-	OwnerAddress string `json:"owner_address,omitempty"`
-	HandledBy    string `json:"handled_by,omitempty"`
-}
-
-type EmailLogLostAndFoundRequest struct {
-	EmailSentTo string `json:"email_sent_to" binding:"required"`
-}
+// --- Lost & Found Summary (backed by lost_and_found module) ---
 
 type LostAndFoundSummary struct {
 	Total       int `json:"total"`

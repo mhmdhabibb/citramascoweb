@@ -48,15 +48,6 @@ type HousekeepingService interface {
 	MarkRemainingAreasDone(callerUserId, callerRole, callerName string, req *MarkRemainingDoneRequest) (*AreaChecklistDailyResponse, error)
 	GetAreaSubmissions(dateKey, monthKey string) ([]HousekeepingAreaSubmission, error)
 	CreateAreaSubmission(callerUserId, callerRole, callerName string, req *CreateAreaSubmissionRequest) (*HousekeepingAreaSubmission, error)
-
-	// Lost & Found
-	GetLostAndFoundItems(status, search, roomNumber string) ([]LostAndFoundItem, error)
-	GetLostAndFoundById(id string) (*LostAndFoundItem, error)
-	CreateLostAndFound(callerUserId, callerName string, req *CreateLostAndFoundRequest) (*LostAndFoundItem, error)
-	UpdateLostAndFound(id string, req *UpdateLostAndFoundRequest) (*LostAndFoundItem, error)
-	ReturnLostAndFound(id, callerName string, req *ReturnLostAndFoundRequest) (*LostAndFoundItem, error)
-	LogLostAndFoundEmail(id string, req *EmailLogLostAndFoundRequest) (*LostAndFoundItem, error)
-	DeleteLostAndFound(id string) error
 }
 
 type housekeepingService struct {

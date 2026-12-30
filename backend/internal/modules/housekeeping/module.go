@@ -88,13 +88,4 @@ func (m *HousekeepingModule) RegisterRoutes(r *gin.RouterGroup) {
 	hk.POST("/area-checklist/mark-remaining-done", hkAndSup, m.Handler.MarkRemainingAreasDone)
 	hk.GET("/area-checklist/submissions", allOps, m.Handler.GetAreaSubmissions)
 	hk.POST("/area-checklist/submissions", hkAndSup, m.Handler.CreateAreaSubmission)
-
-	// Lost & Found Reports
-	hk.GET("/lost-and-found", deskAndSup, m.Handler.GetLostAndFoundItems)
-	hk.GET("/lost-and-found/:id", deskAndSup, m.Handler.GetLostAndFoundById)
-	hk.POST("/lost-and-found", allOps, m.Handler.CreateLostAndFound)
-	hk.PUT("/lost-and-found/:id", deskAndSup, m.Handler.UpdateLostAndFound)
-	hk.PATCH("/lost-and-found/:id/return", deskAndSup, m.Handler.ReturnLostAndFound)
-	hk.PATCH("/lost-and-found/:id/email-log", deskAndSup, m.Handler.LogLostAndFoundEmail)
-	hk.DELETE("/lost-and-found/:id", deskAndSup, m.Handler.DeleteLostAndFound)
 }

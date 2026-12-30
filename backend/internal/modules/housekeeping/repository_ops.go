@@ -449,59 +449,23 @@ func (r *housekeepingRepository) CreateAreaSubmission(sub *HousekeepingAreaSubmi
 	return r.db.Create(sub).Error
 }
 
-// --- Lost & Found ---
-
-func (r *housekeepingRepository) GetLostAndFoundItems(status, search, roomNumber string) ([]LostAndFoundItem, error) {
-	var list []LostAndFoundItem
-	q := r.db.Model(&LostAndFoundItem{})
-	if st := strings.TrimSpace(status); st != "" && !strings.EqualFold(st, "all") {
-		q = q.Where("LOWER(status) = ?", strings.ToLower(st))
-	}
-	if rm := strings.TrimSpace(roomNumber); rm != "" {
-		q = q.Where("room_number = ?", rm)
-	}
-	if s := strings.TrimSpace(search); s != "" {
-		like := "%" + strings.ToLower(s) + "%"
-		q = q.Where(
-			"LOWER(report_no) LIKE ? OR LOWER(item_name) LIKE ? OR LOWER(description) LIKE ? OR LOWER(location_found) LIKE ? OR LOWER(room_number) LIKE ? OR LOWER(found_by) LIKE ? OR LOWER(owner_name) LIKE ? OR LOWER(owner_phone) LIKE ? OR LOWER(email_sent_to) LIKE ?",
-			like, like, like, like, like, like, like, like, like,
-		)
-	}
-	err := q.Order("created_at DESC").Find(&list).Error
-	return list, err
-}
-
-func (r *housekeepingRepository) GetLostAndFoundById(id string) (*LostAndFoundItem, error) {
-	var item LostAndFoundItem
-	if err := r.db.Where("id = ?", id).First(&item).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.New("lost & found report not found")
-		}
-		return nil, err
-	}
-	return &item, nil
-}
-
-func (r *housekeepingRepository) CreateLostAndFound(item *LostAndFoundItem) error {
-	return r.db.Create(item).Error
-}
-
-func (r *housekeepingRepository) UpdateLostAndFound(item *LostAndFoundItem) error {
-	return r.db.Save(item).Error
-}
-
-func (r *housekeepingRepository) DeleteLostAndFound(id string) error {
-	return r.db.Where("id = ?", id).Delete(&LostAndFoundItem{}).Error
-}
+// --- Lost & Found Summary (reads from lost_and_found_reports table owned by lost_and_found module) ---
 
 func (r *housekeepingRepository) CountLostAndFoundByDate(dateISO string) (total, stored, returned, loggedToday int, err error) {
-	var list []LostAndFoundItem
-	if err = r.db.Select("id", "status", "found_date", "created_at").Find(&list).Error; err != nil {
+	var list []struct {
+		Status    string
+		FoundDate string
+		CreatedAt time.Time
+	}
+	if err = r.db.Table("lost_and_found_reports").
+		Select("status, found_date, created_at").
+		Where("deleted_at IS NULL").
+		Find(&list).Error; err != nil {
 		return 0, 0, 0, 0, err
 	}
 	total = len(list)
 	for _, it := range list {
-		if it.Status == LostFoundStatusReturned {
+		if strings.EqualFold(it.Status, "returned") {
 			returned++
 		} else {
 			stored++

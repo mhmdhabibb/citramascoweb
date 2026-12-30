@@ -24,8 +24,8 @@ type mockOpsStore struct {
 	areas         []HousekeepingArea
 	areaChecks    map[string]HousekeepingAreaCheck // key: areaId|date
 	submissions   []HousekeepingAreaSubmission
-	lostFound     map[string]*LostAndFoundItem
 	checkInToday  map[string]bool
+	lfCounts      [4]int
 }
 
 func (m *mockHousekeepingRepo) ensureOps() *mockOpsStore {
@@ -36,7 +36,6 @@ func (m *mockHousekeepingRepo) ensureOps() *mockOpsStore {
 			approvals:    make(map[string]*HousekeepingRoomApproval),
 			areas:        append([]HousekeepingArea(nil), DefaultHomestayAreas...),
 			areaChecks:   make(map[string]HousekeepingAreaCheck),
-			lostFound:    make(map[string]*LostAndFoundItem),
 			checkInToday: make(map[string]bool),
 		}
 	}
@@ -306,62 +305,9 @@ func (m *mockHousekeepingRepo) CreateAreaSubmission(sub *HousekeepingAreaSubmiss
 	return nil
 }
 
-func (m *mockHousekeepingRepo) GetLostAndFoundItems(status, search, roomNumber string) ([]LostAndFoundItem, error) {
-	var out []LostAndFoundItem
-	for _, it := range m.ensureOps().lostFound {
-		if status != "" && !strings.EqualFold(status, "all") && !strings.EqualFold(it.Status, status) {
-			continue
-		}
-		if roomNumber != "" && it.RoomNumber != roomNumber {
-			continue
-		}
-		if search != "" && !strings.Contains(strings.ToLower(it.ItemName+" "+it.LocationFound+" "+it.ReportNo), strings.ToLower(search)) {
-			continue
-		}
-		out = append(out, *it)
-	}
-	return out, nil
-}
-
-func (m *mockHousekeepingRepo) GetLostAndFoundById(id string) (*LostAndFoundItem, error) {
-	it, ok := m.ensureOps().lostFound[id]
-	if !ok {
-		return nil, errors.New("lost & found report not found")
-	}
-	cp := *it
-	return &cp, nil
-}
-
-func (m *mockHousekeepingRepo) CreateLostAndFound(item *LostAndFoundItem) error {
-	cp := *item
-	m.ensureOps().lostFound[item.Id] = &cp
-	return nil
-}
-
-func (m *mockHousekeepingRepo) UpdateLostAndFound(item *LostAndFoundItem) error {
-	cp := *item
-	m.ensureOps().lostFound[item.Id] = &cp
-	return nil
-}
-
-func (m *mockHousekeepingRepo) DeleteLostAndFound(id string) error {
-	delete(m.ensureOps().lostFound, id)
-	return nil
-}
-
 func (m *mockHousekeepingRepo) CountLostAndFoundByDate(dateISO string) (total, stored, returned, loggedToday int, err error) {
-	for _, it := range m.ensureOps().lostFound {
-		total++
-		if it.Status == LostFoundStatusReturned {
-			returned++
-		} else {
-			stored++
-		}
-		if it.FoundDate == dateISO || it.CreatedAt.Format("2006-01-02") == dateISO {
-			loggedToday++
-		}
-	}
-	return total, stored, returned, loggedToday, nil
+	c := m.ensureOps().lfCounts
+	return c[0], c[1], c[2], c[3], nil
 }
 
 func TestHousekeepingPMSOperations(t *testing.T) {
@@ -505,27 +451,8 @@ func TestHousekeepingPMSOperations(t *testing.T) {
 		t.Fatalf("CreateAreaSubmission failed: %+v err=%v", sub, err)
 	}
 
-	// 7. Lost & Found lifecycle
-	lf, err := svc.CreateLostAndFound("hk-1", "Andi", &CreateLostAndFoundRequest{
-		ItemName:      "Black Wallet",
-		FoundDate:     today,
-		LocationFound: "Guest Room",
-		RoomNumber:    "101",
-	})
-	if err != nil || lf.Status != LostFoundStatusStored {
-		t.Fatalf("CreateLostAndFound failed: %+v err=%v", lf, err)
-	}
-	if _, err := svc.LogLostAndFoundEmail(lf.Id, &EmailLogLostAndFoundRequest{EmailSentTo: "guest@example.com"}); err != nil {
-		t.Fatalf("LogLostAndFoundEmail failed: %v", err)
-	}
-	ret, err := svc.ReturnLostAndFound(lf.Id, "Front Desk", &ReturnLostAndFoundRequest{
-		ReturnedDate: today,
-		OwnerName:    "John Doe",
-		OwnerPhone:   "08123456789",
-	})
-	if err != nil || ret.Status != LostFoundStatusReturned || ret.OwnerName != "John Doe" {
-		t.Fatalf("ReturnLostAndFound failed: %+v err=%v", ret, err)
-	}
+	// 7. Lost & Found summary read from lost_and_found module table
+	repo.ensureOps().lfCounts = [4]int{1, 0, 1, 1}
 
 	// 8. Dashboard & Audit Logs
 	dash, err := svc.GetDashboard(today)
@@ -568,8 +495,6 @@ func TestHousekeepingOpsHandlersAndSeed(t *testing.T) {
 	r.GET("/area-checklist/areas", h.GetChecklistAreas)
 	r.GET("/area-checklist", h.GetAreaChecklistDaily)
 	r.PUT("/area-checklist/entries", h.UpsertAreaCheck)
-	r.GET("/lost-and-found", h.GetLostAndFoundItems)
-	r.POST("/lost-and-found", h.CreateLostAndFound)
 
 	checks := []struct {
 		method string
@@ -591,8 +516,6 @@ func TestHousekeepingOpsHandlersAndSeed(t *testing.T) {
 		{"GET", "/area-checklist/areas", "", http.StatusOK},
 		{"PUT", "/area-checklist/entries", `{"area_id":"lift","check_date":"2026-12-29","status":"done"}`, http.StatusOK},
 		{"GET", "/area-checklist?date=2026-12-29", "", http.StatusOK},
-		{"POST", "/lost-and-found", `{"item_name":"Charger","found_date":"2026-12-29","location_found":"LOBBY CENTER"}`, http.StatusCreated},
-		{"GET", "/lost-and-found", "", http.StatusOK},
 	}
 
 	for _, tc := range checks {

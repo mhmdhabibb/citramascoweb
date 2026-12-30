@@ -76,9 +76,6 @@ const (
 	AreaCheckStatusDone    = "done"
 	AreaCheckStatusIssue   = "issue"
 
-	LostFoundStatusStored   = "stored"
-	LostFoundStatusReturned = "returned"
-
 	DefaultSettingsID = "default"
 )
 
@@ -273,35 +270,4 @@ type HousekeepingAreaSubmission struct {
 
 func (HousekeepingAreaSubmission) TableName() string {
 	return "housekeeping_area_submissions"
-}
-
-// LostAndFoundItem stores items found by Housekeeping and handed over to Front Desk.
-type LostAndFoundItem struct {
-	Id                   string         `gorm:"type:varchar(191);primaryKey" json:"id"`
-	ReportNo             string         `gorm:"type:varchar(60);uniqueIndex;not null" json:"report_no"`
-	ItemName             string         `gorm:"type:varchar(191);not null" json:"item_name"`
-	FoundDate            string         `gorm:"type:varchar(10);index;not null" json:"found_date"`
-	Description          string         `gorm:"type:text" json:"description"`
-	LocationFound        string         `gorm:"type:varchar(191);not null" json:"location_found"`
-	RoomUnitId           *string        `gorm:"type:varchar(191);index" json:"room_unit_id,omitempty"`
-	RoomNumber           string         `gorm:"type:varchar(50);index" json:"room_number"`
-	FoundByUserId        *string        `gorm:"type:varchar(191)" json:"found_by_user_id,omitempty"`
-	FoundBy              string         `gorm:"type:varchar(150)" json:"found_by"`
-	ReceivedBySupervisor string         `gorm:"type:varchar(150)" json:"received_by_supervisor"`
-	PhotoURL             string         `gorm:"type:text" json:"photo_url"`
-	Status               string         `gorm:"type:varchar(30);index;not null;default:'stored'" json:"status"`
-	ReturnedDate         *string        `gorm:"type:varchar(10)" json:"returned_date,omitempty"`
-	OwnerName            string         `gorm:"type:varchar(150)" json:"owner_name"`
-	OwnerPhone           string         `gorm:"type:varchar(60)" json:"owner_phone"`
-	OwnerAddress         string         `gorm:"type:text" json:"owner_address"`
-	ReturnedHandledBy    string         `gorm:"type:varchar(150)" json:"returned_handled_by"`
-	EmailSentTo          string         `gorm:"type:varchar(191)" json:"email_sent_to"`
-	EmailSentAt          *time.Time     `json:"email_sent_at,omitempty"`
-	CreatedAt            time.Time      `json:"created_at"`
-	UpdatedAt            time.Time      `json:"updated_at"`
-	DeletedAt            gorm.DeletedAt `gorm:"index" json:"-"`
-}
-
-func (LostAndFoundItem) TableName() string {
-	return "housekeeping_lost_and_found"
 }

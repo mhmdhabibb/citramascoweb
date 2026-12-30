@@ -61,12 +61,7 @@ type HousekeepingRepository interface {
 	GetAreaSubmissions(dateKey, monthKey string) ([]HousekeepingAreaSubmission, error)
 	CreateAreaSubmission(sub *HousekeepingAreaSubmission) error
 
-	// Lost & Found
-	GetLostAndFoundItems(status, search, roomNumber string) ([]LostAndFoundItem, error)
-	GetLostAndFoundById(id string) (*LostAndFoundItem, error)
-	CreateLostAndFound(item *LostAndFoundItem) error
-	UpdateLostAndFound(item *LostAndFoundItem) error
-	DeleteLostAndFound(id string) error
+	// Lost & Found Summary (table owned by lost_and_found module)
 	CountLostAndFoundByDate(dateISO string) (total, stored, returned, loggedToday int, err error)
 }
 
