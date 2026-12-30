@@ -6,6 +6,7 @@ import (
 
 	"citramascoweb-backend/config"
 	"citramascoweb-backend/internal/middlewares"
+	"citramascoweb-backend/internal/modules/approval"
 	"citramascoweb-backend/internal/modules/audit"
 	"citramascoweb-backend/internal/modules/auth"
 	"citramascoweb-backend/internal/modules/channel"
@@ -78,6 +79,7 @@ func main() {
 		&housekeeping.HousekeepingRoomApproval{}, &housekeeping.HousekeepingApprovalItem{},
 		&housekeeping.HousekeepingArea{}, &housekeeping.HousekeepingAreaCheck{}, &housekeeping.HousekeepingAreaSubmission{},
 		&lost_and_found.LostAndFoundReport{},
+		&approval.ApprovalWorkflow{}, &approval.ApprovalWorkflowLevel{}, &approval.ApprovalRequest{}, &approval.ApprovalRequestStep{},
 		&pricing.CalendarSeason{}, &pricing.DailyRoomRate{}, &pricing.DailyMarketSnapshot{}, &pricing.CompetitorRate{}, &pricing.MarketEvent{}, &pricing.MonthlyKPISummary{},
 		&inventory.InventoryItem{}, &inventory.InventoryTransaction{}, &inventory.InventoryStockTake{},
 		&service_request.ServiceRequest{},
@@ -163,6 +165,7 @@ func main() {
 	memberModule := member.NewMemberModule(db)
 	reviewModule := review.NewReviewModule(db)
 	lostAndFoundModule := lost_and_found.NewLostAndFoundModule(db)
+	approvalModule := approval.NewApprovalModule(db)
 
 	api := app.Group("/api")
 	api.POST("/uploads", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), upload.BulkUploadHandler())
@@ -197,6 +200,7 @@ func main() {
 	memberModule.RegisterRoutes(api)
 	reviewModule.RegisterRoutes(api)
 	lostAndFoundModule.RegisterRoutes(api)
+	approvalModule.RegisterRoutes(api)
 
 	// Register monitoring and metrics routes (/metrics, /api/metrics, /api/monitoring/services)
 	monitoringModule.RegisterRoutes(app, api)

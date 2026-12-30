@@ -59,6 +59,7 @@ var DefaultModules = []defaultModuleDef{
 	{Key: "uploads", Label: "uploads"},
 	{Key: "auth", Label: "auth"},
 	{Key: "rbac", Label: "RBAC"},
+	{Key: "approval", Label: "approval workflows"},
 }
 
 // BuildDefaultPermissions returns view/create/read/update/delete Permission records for every module.
