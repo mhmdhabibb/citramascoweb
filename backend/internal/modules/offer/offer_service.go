@@ -137,10 +137,16 @@ func (s *offerService) Create(req *dto.CreateOfferRequest) error {
 	if err != nil {
 		return errors.New("Invalid start_time format, expected HH:MM")
 	}
+	if startTime == "" && validStart != nil && strings.Contains(req.ValidStart, ":") {
+		startTime = time.Time(*validStart).Format("15:04")
+	}
 
 	endTime, err := normalizeOfferTime(req.EndTime)
 	if err != nil {
 		return errors.New("Invalid end_time format, expected HH:MM")
+	}
+	if endTime == "" && validEnd != nil && strings.Contains(req.ValidEnd, ":") {
+		endTime = time.Time(*validEnd).Format("15:04")
 	}
 
 	if err := validateOfferSchedule(validStart, validEnd, startTime, endTime); err != nil {
@@ -215,10 +221,16 @@ func (s *offerService) Update(id string, req *dto.UpdateOfferRequest) error {
 	if err != nil {
 		return errors.New("Invalid start_time format, expected HH:MM")
 	}
+	if startTime == "" && validStart != nil && strings.Contains(req.ValidStart, ":") {
+		startTime = time.Time(*validStart).Format("15:04")
+	}
 
 	endTime, err := normalizeOfferTime(req.EndTime)
 	if err != nil {
 		return errors.New("Invalid end_time format, expected HH:MM")
+	}
+	if endTime == "" && validEnd != nil && strings.Contains(req.ValidEnd, ":") {
+		endTime = time.Time(*validEnd).Format("15:04")
 	}
 
 	if err := validateOfferSchedule(validStart, validEnd, startTime, endTime); err != nil {

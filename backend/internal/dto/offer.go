@@ -10,20 +10,40 @@ import (
 
 type CustomDate time.Time
 
+var customDateLayouts = []string{
+	time.RFC3339Nano,
+	time.RFC3339,
+	"2006-01-02T15:04:05",
+	"2006-01-02T15:04",
+	"2006-01-02 15:04:05",
+	"2006-01-02 15:04",
+	"02-01-2006T15:04:05",
+	"02-01-2006T15:04",
+	"02-01-2006 15:04:05",
+	"02-01-2006 15:04",
+	"01/02/2006 15:04:05",
+	"01/02/2006 15:04",
+	"2006/01/02 15:04:05",
+	"2006/01/02 15:04",
+	"02-01-2006",
+	"2006-01-02",
+	"01/02/2006",
+	"2006/01/02",
+	"2-1-2006",
+	"02/01/2006",
+	"2006-1-2",
+}
+
 // UnmarshalJSON parses JSON strings to CustomDate
 func (cd *CustomDate) UnmarshalJSON(b []byte) error {
-	s := strings.Trim(string(b), "\"")
-	if s == "" || s == "null" {
-		return nil
-	}
-	t, err := time.Parse("02-01-2006", s)
+	s := strings.TrimSpace(strings.Trim(string(b), "\""))
+	parsed, err := ParseCustomDate(s)
 	if err != nil {
-		t, err = time.Parse(time.RFC3339, s)
-		if err != nil {
-			return err
-		}
+		return err
 	}
-	*cd = CustomDate(t)
+	if parsed != nil {
+		*cd = *parsed
+	}
 	return nil
 }
 
@@ -38,18 +58,14 @@ func (cd CustomDate) MarshalJSON() ([]byte, error) {
 
 // UnmarshalText implements encoding.TextUnmarshaler for form binding
 func (cd *CustomDate) UnmarshalText(text []byte) error {
-	s := string(text)
-	if s == "" || s == "null" {
-		return nil
-	}
-	t, err := time.Parse("02-01-2006", s)
+	s := strings.TrimSpace(string(text))
+	parsed, err := ParseCustomDate(s)
 	if err != nil {
-		t, err = time.Parse(time.RFC3339, s)
-		if err != nil {
-			return err
-		}
+		return err
 	}
-	*cd = CustomDate(t)
+	if parsed != nil {
+		*cd = *parsed
+	}
 	return nil
 }
 
@@ -75,38 +91,23 @@ func (cd CustomDate) Value() (driver.Value, error) {
 	return t, nil
 }
 
-// ParseCustomDate parses a string representation into a CustomDate pointer
+// ParseCustomDate parses a string representation (date or datetime, including HTML datetime-local)
+// into a CustomDate pointer.
 func ParseCustomDate(s string) (*CustomDate, error) {
-	if s == "" || s == "null" {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" || strings.EqualFold(trimmed, "null") {
 		return nil, nil
 	}
-	// Try DD-MM-YYYY (e.g. 20-06-2026)
-	t, err := time.Parse("02-01-2006", s)
-	if err != nil {
-		// Try YYYY-MM-DD (e.g. 2026-06-20)
-		t, err = time.Parse("2006-01-02", s)
-		if err != nil {
-			// Try MM/DD/YYYY (e.g. 12/06/2026)
-			t, err = time.Parse("01/02/2006", s)
-			if err != nil {
-				// Try YYYY/MM/DD
-				t, err = time.Parse("2006/01/02", s)
-				if err != nil {
-					// Try RFC3339
-					t, err = time.Parse(time.RFC3339, s)
-					if err != nil {
-						// Try D-M-YYYY (e.g. 2-1-2006)
-						t, err = time.Parse("2-1-2006", s)
-						if err != nil {
-							return nil, err
-						}
-					}
-				}
-			}
+	var lastErr error
+	for _, layout := range customDateLayouts {
+		t, err := time.Parse(layout, trimmed)
+		if err == nil {
+			cd := CustomDate(t)
+			return &cd, nil
 		}
+		lastErr = err
 	}
-	cd := CustomDate(t)
-	return &cd, nil
+	return nil, lastErr
 }
 
 type CreateOfferRequest struct {

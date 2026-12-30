@@ -368,6 +368,28 @@ func TestOfferTimeWindowAndUnlimitedQuota(t *testing.T) {
 	if err := svc.Create(&dto.CreateOfferRequest{Title: "Neg Quota", MaxQuota: &neg}); err == nil {
 		t.Fatal("expected negative quota error")
 	}
+
+	// 7. HTML datetime-local and naive ISO datetime formats accepted & extract HH:MM
+	for _, tc := range []struct {
+		start, end, wantStartTime, wantEndTime string
+	}{
+		{"2026-12-30T09:30", "2026-12-30T18:45", "09:30", "18:45"},
+		{"2026-12-30T08:00:00", "2026-12-31T12:00:00", "08:00", "12:00"},
+		{"2026-12-30 10:15", "2026-12-31 14:30", "10:15", "14:30"},
+		{"30-12-2026 07:00", "31-12-2026 23:59", "07:00", "23:59"},
+	} {
+		if err := svc.Create(&dto.CreateOfferRequest{
+			Title:      "DateTime Deal",
+			ValidStart: tc.start,
+			ValidEnd:   tc.end,
+		}); err != nil {
+			t.Fatalf("Create failed for %q..%q: %v", tc.start, tc.end, err)
+		}
+		if saved.StartTime != tc.wantStartTime || saved.EndTime != tc.wantEndTime {
+			t.Fatalf("for %q..%q expected times %s..%s, got %s..%s",
+				tc.start, tc.end, tc.wantStartTime, tc.wantEndTime, saved.StartTime, saved.EndTime)
+		}
+	}
 }
 
 func TestOfferRepositoryPopulatesUsedFromReservations(t *testing.T) {
