@@ -94,6 +94,9 @@ func main() {
 		fmt.Println("normalize stored upload urls:", err)
 	}
 
+	// Seed default RBAC roles and CRUD permissions for all modules
+	rbac.SeedDefaultRoles(db)
+
 	// Seed default room statuses (room_status table)
 	unit.SeedDefaultRoomStatuses(db)
 
