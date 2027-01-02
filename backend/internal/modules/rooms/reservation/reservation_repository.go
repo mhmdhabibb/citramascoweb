@@ -1,15 +1,15 @@
 package reservation
 
 import (
-	"citramascoweb-backend/internal/modules/channel"
-	"citramascoweb-backend/internal/modules/guest"
-	"citramascoweb-backend/internal/modules/payment"
-	"citramascoweb-backend/internal/modules/payment_method"
-	"citramascoweb-backend/internal/modules/pricing"
-	"citramascoweb-backend/internal/modules/rooms"
+	"citramascoweb-backend/internal/modules/rooms/channel"
+	"citramascoweb-backend/internal/modules/crm/guest"
+	"citramascoweb-backend/internal/modules/accounting/payment"
+	"citramascoweb-backend/internal/modules/accounting/payment_method"
+	"citramascoweb-backend/internal/modules/rooms/pricing"
+	"citramascoweb-backend/internal/modules/rooms/room"
 	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/unit"
-	"citramascoweb-backend/internal/modules/smartlock"
+	"citramascoweb-backend/internal/modules/rooms/smartlock"
 	"crypto/rand"
 	"fmt"
 	"math/big"

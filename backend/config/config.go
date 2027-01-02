@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/joho/godotenv"
@@ -29,4 +30,13 @@ func loadEnv() {
 func Config(key string) string {
 	loadEnv()
 	return os.Getenv(key)
+}
+
+func IsEnvTrue(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(Config(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }

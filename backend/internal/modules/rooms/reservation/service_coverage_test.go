@@ -2,9 +2,9 @@ package reservation
 
 import (
 	"citramascoweb-backend/internal/dto"
-	"citramascoweb-backend/internal/modules/guest"
-	"citramascoweb-backend/internal/modules/offer"
-	"citramascoweb-backend/internal/modules/rooms"
+	"citramascoweb-backend/internal/modules/crm/guest"
+	"citramascoweb-backend/internal/modules/rooms/offer"
+	"citramascoweb-backend/internal/modules/rooms/room"
 	"citramascoweb-backend/internal/modules/rooms/unit"
 	"errors"
 	"testing"

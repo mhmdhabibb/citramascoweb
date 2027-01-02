@@ -75,3 +75,43 @@ func TestRoleMiddleware(t *testing.T) {
 		}
 	})
 }
+
+func TestPermissionMiddleware(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	run := func(userId, role string, perms []string, required ...string) int {
+		w := httptest.NewRecorder()
+		r := gin.New()
+		r.Use(func(ctx *gin.Context) {
+			if userId != "" {
+				ctx.Set("user_id", userId)
+			}
+			if role != "" {
+				ctx.Set("role", role)
+			}
+			if perms != nil {
+				ctx.Set("permissions", perms)
+			}
+			ctx.Next()
+		})
+		r.GET("/check", PermissionMiddleware(required...), func(ctx *gin.Context) {
+			ctx.Status(http.StatusOK)
+		})
+		req := httptest.NewRequest(http.MethodGet, "/check", nil)
+		r.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	if code := run("", "", nil, "warehouses.view"); code != http.StatusUnauthorized {
+		t.Errorf("expected 401 when unauthenticated, got %d", code)
+	}
+	if code := run("u-1", "admin", []string{}, "warehouses.delete"); code != http.StatusOK {
+		t.Errorf("expected 200 for admin bypass, got %d", code)
+	}
+	if code := run("u-2", "staff", []string{"warehouses.view"}, "warehouses.delete"); code != http.StatusForbidden {
+		t.Errorf("expected 403 when missing permission, got %d", code)
+	}
+	if code := run("u-3", "inventory", []string{"warehouses.read"}, "warehouses.view", "warehouses.read"); code != http.StatusOK {
+		t.Errorf("expected 200 when matching one of required permissions, got %d", code)
+	}
+}

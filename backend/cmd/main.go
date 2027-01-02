@@ -6,37 +6,43 @@ import (
 
 	"citramascoweb-backend/config"
 	"citramascoweb-backend/internal/middlewares"
-	"citramascoweb-backend/internal/modules/approval"
-	"citramascoweb-backend/internal/modules/audit"
-	"citramascoweb-backend/internal/modules/auth"
-	"citramascoweb-backend/internal/modules/channel"
-	"citramascoweb-backend/internal/modules/dashboard"
-	"citramascoweb-backend/internal/modules/facility"
-	"citramascoweb-backend/internal/modules/finance"
-	"citramascoweb-backend/internal/modules/guest"
-	"citramascoweb-backend/internal/modules/housekeeping"
-	"citramascoweb-backend/internal/modules/inventory"
-	"citramascoweb-backend/internal/modules/lost_and_found"
-	"citramascoweb-backend/internal/modules/member"
-	"citramascoweb-backend/internal/modules/monitoring"
-	"citramascoweb-backend/internal/modules/notification"
-	"citramascoweb-backend/internal/modules/offer"
-	"citramascoweb-backend/internal/modules/payment"
-	"citramascoweb-backend/internal/modules/payment_method"
-	"citramascoweb-backend/internal/modules/pricing"
-	"citramascoweb-backend/internal/modules/rbac"
-	"citramascoweb-backend/internal/modules/review"
-	"citramascoweb-backend/internal/modules/rooms"
+	"citramascoweb-backend/internal/modules/system/approval"
+	"citramascoweb-backend/internal/modules/system/audit"
+	"citramascoweb-backend/internal/modules/system/auth"
+	"citramascoweb-backend/internal/modules/rooms/channel"
+	"citramascoweb-backend/internal/modules/accounting/currency"
+	"citramascoweb-backend/internal/modules/system/dashboard"
+	"citramascoweb-backend/internal/modules/rooms/facility"
+	"citramascoweb-backend/internal/modules/accounting/finance"
+	"citramascoweb-backend/internal/modules/crm/guest"
+	"citramascoweb-backend/internal/modules/operations/housekeeping"
+	"citramascoweb-backend/internal/modules/inventories/inventory"
+	"citramascoweb-backend/internal/modules/inventories/product"
+	"citramascoweb-backend/internal/modules/inventories/warehouse"
+	"citramascoweb-backend/internal/modules/operations/lost_and_found"
+	"citramascoweb-backend/internal/modules/crm/member"
+	"citramascoweb-backend/internal/modules/system/monitoring"
+	"citramascoweb-backend/internal/modules/system/notification"
+	"citramascoweb-backend/internal/modules/rooms/offer"
+	"citramascoweb-backend/internal/modules/accounting/payment"
+	"citramascoweb-backend/internal/modules/accounting/payment_method"
+	"citramascoweb-backend/internal/modules/rooms/pricing"
+	"citramascoweb-backend/internal/modules/purchasing/purchase_invoice"
+	"citramascoweb-backend/internal/modules/purchasing/purchase_order"
+	"citramascoweb-backend/internal/modules/purchasing/purchase_request"
+	"citramascoweb-backend/internal/modules/system/rbac"
+	"citramascoweb-backend/internal/modules/rooms/review"
+	"citramascoweb-backend/internal/modules/rooms/room"
 	"citramascoweb-backend/internal/modules/rooms/category"
 	"citramascoweb-backend/internal/modules/rooms/floor"
 	"citramascoweb-backend/internal/modules/rooms/rate"
 	"citramascoweb-backend/internal/modules/rooms/reservation"
 	"citramascoweb-backend/internal/modules/rooms/types"
 	"citramascoweb-backend/internal/modules/rooms/unit"
-	"citramascoweb-backend/internal/modules/service_request"
-	"citramascoweb-backend/internal/modules/sla"
-	"citramascoweb-backend/internal/modules/smartlock"
-	"citramascoweb-backend/internal/modules/upload"
+	"citramascoweb-backend/internal/modules/operations/service_request"
+	"citramascoweb-backend/internal/modules/operations/sla"
+	"citramascoweb-backend/internal/modules/rooms/smartlock"
+	"citramascoweb-backend/internal/modules/system/upload"
 	"citramascoweb-backend/pkg/utils"
 
 	"github.com/gin-contrib/cors"
@@ -56,63 +62,79 @@ func main() {
 	}
 
 	// Auto migrate all entities according to target ERD
-	db.AutoMigrate(
-		&rbac.Role{}, &rbac.Permission{}, &rbac.RolePermission{}, &rbac.UserRole{},
-		&audit.StaffAuditLog{},
-		&category.Category{},
-		&types.Types{}, &types.BedType{},
-		&facility.Facility{}, &facility.RoomTypeFacility{}, &facility.RoomTypeImage{},
-		&floor.Floor{},
-		&rate.RoomRate{},
-		&rooms.Room{}, &rooms.RoomFacility{}, &rooms.RoomPhoto{},
-		&unit.RoomStatus{}, &unit.RoomUnit{},
-		&guest.IdentityType{}, &guest.Guest{},
-		&channel.Channel{},
-		&offer.Offer{}, &offer.OfferUsage{},
-		&payment_method.PaymentMethod{}, &payment.Payment{}, &payment.PaymentWebhookLog{},
-		&reservation.Reservation{}, &reservation.ReservationRoom{}, &reservation.ReservationGuest{}, &reservation.ReservationExtra{}, &reservation.ReservationPayment{}, &reservation.ReservationItem{}, &reservation.ReservationLog{}, &reservation.Inclusion{},
-		&smartlock.RoomAccessCredential{}, &smartlock.RoomAccessLog{},
-		&sla.SLAPolicy{}, &sla.OperationalTask{}, &sla.StaffSLAPerformanceDaily{},
-		&housekeeping.HousekeepingTask{}, &housekeeping.HousekeepingTaskAssignee{},
-		&housekeeping.HousekeepingSettings{}, &housekeeping.HousekeepingAttendant{},
-		&housekeeping.HousekeepingOOOTicket{}, &housekeeping.HousekeepingAuditLog{},
-		&housekeeping.HousekeepingRoomApproval{}, &housekeeping.HousekeepingApprovalItem{},
-		&housekeeping.HousekeepingArea{}, &housekeeping.HousekeepingAreaCheck{}, &housekeeping.HousekeepingAreaSubmission{},
-		&lost_and_found.LostAndFoundReport{},
-		&approval.ApprovalWorkflow{}, &approval.ApprovalWorkflowLevel{}, &approval.ApprovalRequest{}, &approval.ApprovalRequestStep{},
-		&pricing.CalendarSeason{}, &pricing.DailyRoomRate{}, &pricing.DailyMarketSnapshot{}, &pricing.CompetitorRate{}, &pricing.MarketEvent{}, &pricing.MonthlyKPISummary{},
-		&inventory.InventoryItem{}, &inventory.InventoryTransaction{}, &inventory.InventoryStockTake{},
-		&service_request.ServiceRequest{},
-		&member.Member{},
-		&review.RoomReview{},
-		&upload.UploadedFile{},
-	)
+	if config.IsEnvTrue("SKIP_STARTUP_MIGRATE") {
+		fmt.Println("Skipping AutoMigrate (SKIP_STARTUP_MIGRATE=true)")
+	} else {
+		db.AutoMigrate(
+			&rbac.Role{}, &rbac.Permission{}, &rbac.RolePermission{}, &rbac.UserRole{},
+			&audit.StaffAuditLog{},
+			&category.Category{},
+			&types.Types{}, &types.BedType{},
+			&facility.Facility{}, &facility.RoomTypeFacility{}, &facility.RoomTypeImage{},
+			&floor.Floor{},
+			&rate.RoomRate{},
+			&rooms.Room{}, &rooms.RoomFacility{}, &rooms.RoomPhoto{},
+			&unit.RoomStatus{}, &unit.RoomUnit{},
+			&guest.IdentityType{}, &guest.Guest{},
+			&channel.Channel{},
+			&offer.Offer{}, &offer.OfferUsage{},
+			&payment_method.PaymentMethod{}, &payment.Payment{}, &payment.PaymentWebhookLog{},
+			&currency.Currency{},
+			&reservation.Reservation{}, &reservation.ReservationRoom{}, &reservation.ReservationGuest{}, &reservation.ReservationExtra{}, &reservation.ReservationPayment{}, &reservation.ReservationItem{}, &reservation.ReservationLog{}, &reservation.Inclusion{},
+			&smartlock.RoomAccessCredential{}, &smartlock.RoomAccessLog{},
+			&sla.SLAPolicy{}, &sla.OperationalTask{}, &sla.StaffSLAPerformanceDaily{},
+			&housekeeping.HousekeepingTask{}, &housekeeping.HousekeepingTaskAssignee{},
+			&housekeeping.HousekeepingSettings{}, &housekeeping.HousekeepingAttendant{},
+			&housekeeping.HousekeepingOOOTicket{}, &housekeeping.HousekeepingAuditLog{},
+			&housekeeping.HousekeepingRoomApproval{}, &housekeeping.HousekeepingApprovalItem{},
+			&housekeeping.HousekeepingArea{}, &housekeeping.HousekeepingAreaCheck{}, &housekeeping.HousekeepingAreaSubmission{},
+			&lost_and_found.LostAndFoundReport{},
+			&approval.ApprovalWorkflow{}, &approval.ApprovalWorkflowLevel{}, &approval.ApprovalRequest{}, &approval.ApprovalRequestStep{},
+			&product.ProductCategory{}, &product.ProductUnit{}, &product.Product{},
+			&warehouse.Warehouse{}, &warehouse.WarehouseStock{}, &warehouse.WarehouseStockMovement{}, &warehouse.WarehouseTransfer{}, &warehouse.WarehouseTransferItem{},
+			&purchase_request.PurchaseRequest{}, &purchase_request.PurchaseRequestItem{},
+			&purchase_order.PurchaseOrder{}, &purchase_order.PurchaseOrderItem{},
+			&purchase_invoice.PurchaseInvoice{}, &purchase_invoice.PurchaseInvoiceItem{},
+			&pricing.CalendarSeason{}, &pricing.DailyRoomRate{}, &pricing.DailyMarketSnapshot{}, &pricing.CompetitorRate{}, &pricing.MarketEvent{}, &pricing.MonthlyKPISummary{},
+			&inventory.InventoryItem{}, &inventory.InventoryTransaction{}, &inventory.InventoryStockTake{},
+			&service_request.ServiceRequest{},
+			&notification.Notification{}, &notification.UserDeviceToken{},
+			&member.Member{},
+			&review.RoomReview{},
+			&upload.UploadedFile{},
+		)
+	}
 
 	upload.SetDB(db)
-	if err := upload.ImportExistingFromDisk(db); err != nil {
-		fmt.Println("import existing uploads:", err)
-	}
-	if err := upload.NormalizeStoredUploadURLs(db); err != nil {
-		fmt.Println("normalize stored upload urls:", err)
-	}
 
-	// Seed default RBAC roles and CRUD permissions for all modules
-	rbac.SeedDefaultRoles(db)
+	if config.IsEnvTrue("SKIP_STARTUP_SEED") {
+		fmt.Println("Skipping startup seed/backfill (SKIP_STARTUP_SEED=true)")
+	} else {
+		if err := upload.ImportExistingFromDisk(db); err != nil {
+			fmt.Println("import existing uploads:", err)
+		}
+		if err := upload.NormalizeStoredUploadURLs(db); err != nil {
+			fmt.Println("normalize stored upload urls:", err)
+		}
 
-	// Seed default room statuses (room_status table)
-	unit.SeedDefaultRoomStatuses(db)
+		// Seed default RBAC roles and CRUD permissions for all modules
+		rbac.SeedDefaultRoles(db)
 
-	// Seed default housekeeping settings and 11 homestay checklist areas
-	housekeeping.SeedDefaultHousekeepingData(db)
+		// Seed default room statuses (room_status table)
+		unit.SeedDefaultRoomStatuses(db)
 
-	// Align existing room unit statuses with the room status table
-	if err := unit.BackfillRoomUnitStatuses(db); err != nil {
-		fmt.Println("backfill room unit statuses:", err)
-	}
+		// Seed default housekeeping settings and 11 homestay checklist areas
+		housekeeping.SeedDefaultHousekeepingData(db)
 
-	// Align existing room names and slugs with their category name (Superior, Standard, Connecting)
-	if err := rooms.SyncRoomNamesFromCategories(db); err != nil {
-		fmt.Println("sync room names from categories:", err)
+		// Align existing room unit statuses with the room status table
+		if err := unit.BackfillRoomUnitStatuses(db); err != nil {
+			fmt.Println("backfill room unit statuses:", err)
+		}
+
+		// Align existing room names and slugs with their category name (Superior, Standard, Connecting)
+		if err := rooms.SyncRoomNamesFromCategories(db); err != nil {
+			fmt.Println("sync room names from categories:", err)
+		}
 	}
 
 	corsConfig := cors.Config{
@@ -162,10 +184,16 @@ func main() {
 	auditModule := audit.NewAuditModule(db)
 	paymentMethodModule := payment_method.NewPaymentMethodModule(db)
 	paymentModule := payment.NewPaymentModule(db)
+	currencyModule := currency.NewModule(db)
 	memberModule := member.NewMemberModule(db)
 	reviewModule := review.NewReviewModule(db)
 	lostAndFoundModule := lost_and_found.NewLostAndFoundModule(db)
 	approvalModule := approval.NewApprovalModule(db)
+	productModule := product.NewProductModule(db)
+	warehouseModule := warehouse.NewWarehouseModule(db)
+	prModule := purchase_request.NewModule(db, approvalModule.Service)
+	poModule := purchase_order.NewModule(db, prModule.Service, approvalModule.Service)
+	piModule := purchase_invoice.NewModule(db, poModule.Service, approvalModule.Service)
 
 	api := app.Group("/api")
 	api.POST("/uploads", middlewares.AuthMiddleware(), middlewares.RoleMiddleware("admin", "manager"), upload.BulkUploadHandler())
@@ -197,10 +225,16 @@ func main() {
 	auditModule.RegisterRoutes(api)
 	paymentMethodModule.RegisterRoutes(api)
 	paymentModule.RegisterRoutes(api)
+	currencyModule.RegisterRoutes(api)
 	memberModule.RegisterRoutes(api)
 	reviewModule.RegisterRoutes(api)
 	lostAndFoundModule.RegisterRoutes(api)
 	approvalModule.RegisterRoutes(api)
+	productModule.RegisterRoutes(api)
+	warehouseModule.RegisterRoutes(api)
+	prModule.RegisterRoutes(api)
+	poModule.RegisterRoutes(api)
+	piModule.RegisterRoutes(api)
 
 	// Register monitoring and metrics routes (/metrics, /api/metrics, /api/monitoring/services)
 	monitoringModule.RegisterRoutes(app, api)

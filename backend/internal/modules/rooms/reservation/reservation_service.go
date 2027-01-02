@@ -2,8 +2,8 @@ package reservation
 
 import (
 	"citramascoweb-backend/internal/dto"
-	"citramascoweb-backend/internal/modules/notification"
-	"citramascoweb-backend/internal/modules/rooms"
+	"citramascoweb-backend/internal/modules/system/notification"
+	"citramascoweb-backend/internal/modules/rooms/room"
 	"citramascoweb-backend/pkg/email"
 	"errors"
 	"math"

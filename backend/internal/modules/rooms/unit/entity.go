@@ -1,7 +1,7 @@
 package unit
 
 import (
-	"citramascoweb-backend/internal/modules/rooms"
+	"citramascoweb-backend/internal/modules/rooms/room"
 	"citramascoweb-backend/internal/modules/rooms/floor"
 	"citramascoweb-backend/internal/modules/rooms/types"
 	"time"

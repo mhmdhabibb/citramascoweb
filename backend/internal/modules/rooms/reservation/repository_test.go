@@ -2,7 +2,7 @@ package reservation
 
 import (
 	"citramascoweb-backend/internal/dto"
-	"citramascoweb-backend/internal/modules/guest"
+	"citramascoweb-backend/internal/modules/crm/guest"
 	"citramascoweb-backend/internal/testutil"
 	"database/sql/driver"
 	"errors"
